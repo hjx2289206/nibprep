@@ -1,0 +1,73 @@
+{
+  "name": "mistake-diagnosis-drill",
+  "skillId": "general/mistake-diagnosis-drill",
+  "version": "1.0.0",
+  "domain": "general",
+  "description": "结合四维画像与跨材料独立首答数据，避开同篇复刷，生成 15 分钟混合专项训练草案。",
+  "entry": "SKILL.md",
+  "triggers": {
+    "keywords": [
+      "错题",
+      "诊断",
+      "专项",
+      "薄弱",
+      "怎么提高",
+      "总是错",
+      "复习",
+      "训练",
+      "计划",
+      "诊断一下",
+      "混合训练"
+    ],
+    "routes": [
+      "/ai",
+      "/ai/profile",
+      "/review",
+      "/home"
+    ],
+    "surfaces": [
+      "general"
+    ]
+  },
+  "tools": [
+    "get_current_learning_state",
+    "get_learning_summary",
+    "get_item_detail",
+    "search_items",
+    "present_ai_card",
+    "drill_create_temp_practice",
+    "study_plan_create",
+    "workspace_compose",
+    "workspace_patch",
+    "propose_teaching_preference"
+  ],
+  "permissions": {
+    "read": [
+      "learning_state",
+      "profile",
+      "item"
+    ],
+    "write": [],
+    "confirmRequired": [
+      "study_plan_create",
+      "memory_save_fact",
+      "propose_teaching_preference"
+    ]
+  },
+  "policyDefaults": {
+    "hintPolicy": {
+      "selfLocateAttemptsBeforeRevealParagraph": 0,
+      "anchorHintCount": 2,
+      "defaultTone": "socratic_first",
+      "maxHintLevel": 4
+    },
+    "feedbackPolicy": {
+      "autoFallbackOnCorrections": true,
+      "correctionThreshold": 2
+    }
+  },
+  "limits": {
+    "maxToolCalls": 8,
+    "maxSteps": 4
+  }
+}

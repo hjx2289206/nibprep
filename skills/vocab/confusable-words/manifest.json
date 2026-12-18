@@ -1,0 +1,70 @@
+{
+  "name": "confusable-words",
+  "skillId": "vocab/confusable-words",
+  "version": "1.0.0",
+  "domain": "vocab",
+  "description": "汇总近 7 天高频查词与反复遗忘词，生成辨析矩阵与确定性闪卡，不虚构词源。",
+  "entry": "SKILL.md",
+  "triggers": {
+    "keywords": [
+      "易混词",
+      "形近词",
+      "近义词",
+      "辨析",
+      "单词",
+      "词汇",
+      "词义",
+      "背词",
+      "记不住",
+      "混淆",
+      "忘词"
+    ],
+    "routes": [
+      "/words",
+      "/vocab",
+      "/ai"
+    ],
+    "surfaces": [
+      "vocab"
+    ]
+  },
+  "tools": [
+    "get_current_learning_state",
+    "get_vocab_summary",
+    "search_items",
+    "present_ai_card",
+    "present_teaching_scene",
+    "workspace_compose",
+    "workspace_patch",
+    "memory_save_fact",
+    "clear_teaching_scene",
+    "propose_teaching_preference"
+  ],
+  "permissions": {
+    "read": [
+      "vocab",
+      "learning_state"
+    ],
+    "write": [],
+    "confirmRequired": [
+      "propose_teaching_preference",
+      "memory_save_fact"
+    ]
+  },
+  "policyDefaults": {
+    "hintPolicy": {
+      "selfLocateAttemptsBeforeRevealParagraph": 0,
+      "anchorHintCount": 2,
+      "defaultTone": "socratic_first",
+      "maxHintLevel": 4
+    },
+    "feedbackPolicy": {
+      "autoFallbackOnCorrections": true,
+      "correctionThreshold": 2
+    }
+  },
+  "limits": {
+    "maxToolCalls": 6,
+    "maxSteps": 3
+  }
+}

@@ -1,0 +1,69 @@
+{
+  "name": "word-bank",
+  "skillId": "reading/word-bank",
+  "version": "1.0.0",
+  "domain": "reading",
+  "description": "针对四级选词填空（A–O 词库），先判词性分组再看句法成分与固定搭配，逐空精准排除。",
+  "entry": "SKILL.md",
+  "triggers": {
+    "keywords": [
+      "选词填空",
+      "词库",
+      "词性",
+      "15选10",
+      "十五选十",
+      "填哪个词",
+      "空位",
+      "A-O",
+      "A–O",
+      "搭配"
+    ],
+    "routes": [
+      "/slots",
+      "/ai"
+    ],
+    "surfaces": [
+      "reading",
+      "general"
+    ]
+  },
+  "tools": [
+    "get_current_learning_state",
+    "get_item_detail",
+    "search_items",
+    "present_teaching_scene",
+    "clear_teaching_scene",
+    "present_ai_card",
+    "workspace_compose",
+    "workspace_patch",
+    "memory_save_fact",
+    "propose_teaching_preference"
+  ],
+  "permissions": {
+    "read": [
+      "learning_state",
+      "item"
+    ],
+    "write": [],
+    "confirmRequired": [
+      "memory_save_fact",
+      "propose_teaching_preference"
+    ]
+  },
+  "policyDefaults": {
+    "hintPolicy": {
+      "selfLocateAttemptsBeforeRevealParagraph": 0,
+      "anchorHintCount": 2,
+      "defaultTone": "socratic_first",
+      "maxHintLevel": 4
+    },
+    "feedbackPolicy": {
+      "autoFallbackOnCorrections": true,
+      "correctionThreshold": 2
+    }
+  },
+  "limits": {
+    "maxToolCalls": 8,
+    "maxSteps": 4
+  }
+}

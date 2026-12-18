@@ -1,0 +1,33 @@
+# Keep the build context limited to runtime source and lockfiles.
+# Never send local secrets, databases, real exam sources, docs or tests.
+.git
+.gitignore
+.gitattributes
+.env
+.env.*
+node_modules
+.pnpm-store
+dist
+.vite
+coverage
+*.tsbuildinfo
+data
+docs
+HANDOFF.md
+tests
+test-results
+playwright-report
+blob-report
+screenshots
+web
+deploy
+README.md
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+*.log
+*.tmp
+*.bak
+.DS_Store
+Thumbs.db

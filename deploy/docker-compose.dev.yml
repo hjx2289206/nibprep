@@ -1,0 +1,40 @@
+# InkPrep isolated dev deployment template (NOT production).
+# Uses a dedicated dev env/bucket/database and loopback-only port; never reuse
+# production env files or production bucket credentials.
+
+services:
+  api-dev:
+    image: ${INKPREP_IMAGE:-inkprep:local}
+    restart: unless-stopped
+    working_dir: /app
+    command: ["pnpm", "exec", "tsx", "server/index.ts"]
+    env_file:
+      - ./env/dev.env
+    environment:
+      PORT: "3411"
+      HOST: "0.0.0.0"
+      OFFICIAL_SOURCES_DIR: /app/data/sources
+    ports:
+      - "127.0.0.1:${INKPREP_DEV_API_PORT:-3411}:3411"
+    volumes:
+      - ../server:/app/server:ro
+      - ../shared:/app/shared:ro
+      - ../tests:/app/tests:ro
+      - ../data/sources:/app/data/sources:ro
+      - ../data/manifest:/app/data/manifest:ro
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:3411/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\"",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

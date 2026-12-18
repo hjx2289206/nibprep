@@ -1,0 +1,20 @@
+# 统一文本换行，避免跨平台差异
+* text=auto eol=lf
+*.ts text eol=lf
+*.vue text eol=lf
+*.json text eol=lf
+*.md text eol=lf
+*.css text eol=lf
+*.html text eol=lf
+*.yaml text eol=lf
+*.yml text eol=lf
+
+# 二进制素材（自编音频 fixture 与本地素材）
+*.wav binary
+*.mp3 binary
+*.m4a binary
+*.pdf binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.sqlite* binary

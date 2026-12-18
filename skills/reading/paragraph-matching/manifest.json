@@ -1,0 +1,66 @@
+{
+  "name": "paragraph-matching",
+  "skillId": "reading/paragraph-matching",
+  "version": "1.0.0",
+  "domain": "reading",
+  "description": "用锚词梯度引导段落信息匹配与标题匹配，强制核验未解锁状态，按偏好控制每步锚词数量。",
+  "entry": "SKILL.md",
+  "triggers": {
+    "keywords": [
+      "段落匹配",
+      "信息匹配",
+      "匹配题",
+      "哪一段",
+      "段落",
+      "标题匹配",
+      "小标题",
+      "定位段落"
+    ],
+    "routes": [
+      "/practice",
+      "/reading",
+      "/ai"
+    ],
+    "surfaces": [
+      "reading"
+    ]
+  },
+  "tools": [
+    "get_current_learning_state",
+    "get_item_detail",
+    "search_items",
+    "present_teaching_scene",
+    "present_ai_card",
+    "workspace_compose",
+    "workspace_patch",
+    "clear_teaching_scene",
+    "propose_teaching_preference"
+  ],
+  "permissions": {
+    "read": [
+      "item",
+      "material",
+      "learning_state"
+    ],
+    "write": [],
+    "confirmRequired": [
+      "propose_teaching_preference"
+    ]
+  },
+  "policyDefaults": {
+    "hintPolicy": {
+      "selfLocateAttemptsBeforeRevealParagraph": 0,
+      "anchorHintCount": 1,
+      "defaultTone": "socratic_first",
+      "maxHintLevel": 4
+    },
+    "feedbackPolicy": {
+      "autoFallbackOnCorrections": true,
+      "correctionThreshold": 2
+    }
+  },
+  "limits": {
+    "maxToolCalls": 6,
+    "maxSteps": 3
+  }
+}

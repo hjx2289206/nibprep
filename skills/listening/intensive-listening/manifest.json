@@ -1,0 +1,69 @@
+{
+  "name": "intensive-listening",
+  "skillId": "listening/intensive-listening",
+  "version": "1.0.0",
+  "domain": "listening",
+  "description": "锁定反复回听句与当前倍速，用真实原轨循环、降速与听写检查完成精听，不靠编造原文。",
+  "entry": "SKILL.md",
+  "triggers": {
+    "keywords": [
+      "精听",
+      "听写",
+      "回听",
+      "倍速",
+      "音频",
+      "听力",
+      "没听清",
+      "反复听",
+      "字幕",
+      "这句子",
+      "听不懂"
+    ],
+    "routes": [
+      "/listening",
+      "/ai"
+    ],
+    "surfaces": [
+      "listening"
+    ]
+  },
+  "tools": [
+    "get_current_learning_state",
+    "audio_play_cue_loop",
+    "audio_set_rate",
+    "get_item_detail",
+    "present_teaching_scene",
+    "present_ai_card",
+    "workspace_compose",
+    "workspace_patch",
+    "clear_teaching_scene",
+    "propose_teaching_preference"
+  ],
+  "permissions": {
+    "read": [
+      "item",
+      "material",
+      "learning_state"
+    ],
+    "write": [],
+    "confirmRequired": [
+      "propose_teaching_preference"
+    ]
+  },
+  "policyDefaults": {
+    "hintPolicy": {
+      "selfLocateAttemptsBeforeRevealParagraph": 0,
+      "anchorHintCount": 2,
+      "defaultTone": "socratic_first",
+      "maxHintLevel": 4
+    },
+    "feedbackPolicy": {
+      "autoFallbackOnCorrections": true,
+      "correctionThreshold": 2
+    }
+  },
+  "limits": {
+    "maxToolCalls": 8,
+    "maxSteps": 4
+  }
+}

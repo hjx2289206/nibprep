@@ -1,0 +1,72 @@
+{
+  "name": "essay-and-translation",
+  "skillId": "writing/essay-and-translation",
+  "version": "1.0.0",
+  "domain": "writing",
+  "description": "针对四级英语作文审题立意、三段结构、中式表达升格与汉译英意群拆分，输出逐句对照修改与长期错因归类。",
+  "entry": "SKILL.md",
+  "triggers": {
+    "keywords": [
+      "作文",
+      "写作",
+      "翻译",
+      "汉译英",
+      "批改",
+      "润色",
+      "升格",
+      "范文",
+      "立意",
+      "语病",
+      "中式英语",
+      "二稿"
+    ],
+    "routes": [
+      "/writing",
+      "/ai"
+    ],
+    "surfaces": [
+      "writing",
+      "general"
+    ]
+  },
+  "tools": [
+    "get_current_learning_state",
+    "get_item_detail",
+    "get_learning_summary",
+    "present_teaching_scene",
+    "clear_teaching_scene",
+    "present_ai_card",
+    "workspace_compose",
+    "workspace_patch",
+    "memory_save_fact",
+    "propose_teaching_preference"
+  ],
+  "permissions": {
+    "read": [
+      "learning_state",
+      "item",
+      "profile"
+    ],
+    "write": [],
+    "confirmRequired": [
+      "memory_save_fact",
+      "propose_teaching_preference"
+    ]
+  },
+  "policyDefaults": {
+    "hintPolicy": {
+      "selfLocateAttemptsBeforeRevealParagraph": 0,
+      "anchorHintCount": 2,
+      "defaultTone": "socratic_first",
+      "maxHintLevel": 4
+    },
+    "feedbackPolicy": {
+      "autoFallbackOnCorrections": true,
+      "correctionThreshold": 2
+    }
+  },
+  "limits": {
+    "maxToolCalls": 8,
+    "maxSteps": 4
+  }
+}

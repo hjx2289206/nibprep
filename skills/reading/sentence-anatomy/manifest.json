@@ -1,0 +1,68 @@
+{
+  "name": "sentence-anatomy",
+  "skillId": "reading/sentence-anatomy",
+  "version": "1.0.0",
+  "domain": "reading",
+  "description": "按主干—修饰—指代拆解当前圈选长难句，输出语法树与中文精译要点，不替代学生答题。",
+  "entry": "SKILL.md",
+  "triggers": {
+    "keywords": [
+      "长难句",
+      "句子成分",
+      "语法",
+      "主干",
+      "从句",
+      "修饰",
+      "结构",
+      "翻译",
+      "这句话",
+      "怎么读"
+    ],
+    "routes": [
+      "/practice",
+      "/reading",
+      "/ai"
+    ],
+    "surfaces": [
+      "reading"
+    ]
+  },
+  "tools": [
+    "get_current_learning_state",
+    "get_item_detail",
+    "search_items",
+    "present_teaching_scene",
+    "present_ai_card",
+    "workspace_compose",
+    "workspace_patch",
+    "clear_teaching_scene",
+    "propose_teaching_preference"
+  ],
+  "permissions": {
+    "read": [
+      "item",
+      "material",
+      "learning_state"
+    ],
+    "write": [],
+    "confirmRequired": [
+      "propose_teaching_preference"
+    ]
+  },
+  "policyDefaults": {
+    "hintPolicy": {
+      "selfLocateAttemptsBeforeRevealParagraph": 0,
+      "anchorHintCount": 2,
+      "defaultTone": "socratic_first",
+      "maxHintLevel": 4
+    },
+    "feedbackPolicy": {
+      "autoFallbackOnCorrections": true,
+      "correctionThreshold": 2
+    }
+  },
+  "limits": {
+    "maxToolCalls": 6,
+    "maxSteps": 3
+  }
+}

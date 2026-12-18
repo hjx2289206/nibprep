@@ -1,0 +1,50 @@
+# 依赖、构建产物与工具缓存
+node_modules/
+.pnpm-store/
+dist/
+.vite/
+coverage/
+*.tsbuildinfo
+
+# 环境变量：忽略所有变体，只保留模板
+.env
+.env.*
+!.env.example
+
+# 本地数据库、WAL/SHM 与备份（含正式库和测试库）
+data/db/
+*.sqlite
+*.sqlite-*
+*.db
+*.db-*
+
+# 真实真题素材：原卷 PDF、音轨、逐字转录、人工核对包与本地真题倒排索引
+data/sources/
+shared/wordbooks/cet4-paper-index.json
+
+# 私有验收记录
+tests/acceptance-tracker.json
+
+# 课程演示视频工程与渲染产物（含录屏视频、截图与大体积依赖）
+video/
+
+# 审查/交接材料与课程报告二进制产物
+docs/reviews/
+docs/*.docx
+*.docx
+HANDOFF.md
+screenshots/
+playwright-report/
+blob-report/
+test-results/
+
+# 日志与临时文件
+*.log
+npm-debug.log*
+pnpm-debug.log*
+*.tmp
+*.temp
+*.bak
+*.swp
+.DS_Store
+Thumbs.db
