@@ -4,7 +4,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { DbClient } from '../../db/database.js';
 import { currentUserId } from '../../auth/identity.js';
-import { getRequestAuth } from '../../auth/index.js';
+import { getRequestAuth, subscribeSessionRevoke } from '../../auth/index.js';
 import {
   isActiveRunStatus,
   listRunEvents,
@@ -389,9 +389,21 @@ export function registerTutor(app: FastifyInstance, db: DbClient, env: NodeJS.Pr
     const stream = new PassThrough();
     let closed = false;
     let unsubscribe: () => void = () => undefined;
+    let unsubscribeRevoke: () => void = () => undefined;
+    let wakeResolver: (() => void) | null = null;
+    const closeForRevoke = () => {
+      closed = true;
+      if (wakeResolver) {
+        const resolve = wakeResolver;
+        wakeResolver = null;
+        resolve();
+      }
+      if (!stream.destroyed) stream.end();
+    };
     stream.on('close', () => {
       closed = true;
       unsubscribe();
+      unsubscribeRevoke();
     });
 
     reply.header('Content-Type', 'text/event-stream; charset=utf-8');
@@ -401,7 +413,6 @@ export function registerTutor(app: FastifyInstance, db: DbClient, env: NodeJS.Pr
     reply.send(stream);
 
     let pendingWake = false;
-    let wakeResolver: (() => void) | null = null;
     unsubscribe = runtime.attachSubscriber(runId, () => {
       if (wakeResolver) {
         const resolve = wakeResolver;
@@ -411,13 +422,24 @@ export function registerTutor(app: FastifyInstance, db: DbClient, env: NodeJS.Pr
         pendingWake = true;
       }
     });
+    if (requestAuth?.sessionHash && !requestAuth.testBypass) {
+      unsubscribeRevoke = subscribeSessionRevoke(requestAuth.sessionHash, closeForRevoke);
+    }
 
     let lastPingAt = Date.now();
+    let lastSessionCheckAt = 0;
+    const IDLE_SESSION_RECHECK_MS = 5_000;
     void (async () => {
       try {
         while (!closed && !stream.destroyed) {
-          if (!(await isSessionStillValid(db, requestAuth))) break;
           const events = await listRunEvents(db, runId, lastSeq, 200);
+          const nowMs = Date.now();
+          // Always verify session validity immediately before delivering any new business events;
+          // only throttle DB rechecks while the stream is idle.
+          if (events.length > 0 || nowMs - lastSessionCheckAt >= IDLE_SESSION_RECHECK_MS) {
+            if (!(await isSessionStillValid(db, requestAuth))) break;
+            lastSessionCheckAt = nowMs;
+          }
           let finished = false;
           for (const event of events) {
             if (closed || stream.destroyed) break;
@@ -454,7 +476,7 @@ export function registerTutor(app: FastifyInstance, db: DbClient, env: NodeJS.Pr
                   wakeResolver = null;
                   resolve();
                 };
-                const timer = setTimeout(settle, 1000);
+                const timer = setTimeout(settle, 2_500);
                 wakeResolver = settle;
               });
             }
@@ -465,6 +487,7 @@ export function registerTutor(app: FastifyInstance, db: DbClient, env: NodeJS.Pr
         // Stream closed or DB shutting down; end quietly.
       } finally {
         unsubscribe();
+        unsubscribeRevoke();
         if (!stream.destroyed) stream.end();
       }
     })();

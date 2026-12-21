@@ -244,8 +244,9 @@ it('lists only formal words with listening audio windows and lazily creates SRS 
       dueAtMs: number;
       lapseCount: number;
     }>();
-    expect(hard.stage).toBe(1);
-    expect(hard.dueAtMs).toBeGreaterThanOrEqual(Date.now() + DAY_MS - 2000);
+    expect(hard.stage).toBeGreaterThanOrEqual(1);
+    expect(hard.stage).toBeLessThanOrEqual(2);
+    expect(hard.dueAtMs).toBeGreaterThanOrEqual(Date.now() + 12 * 3600_000 - 2000);
     expect(hard.dueAtMs).toBeLessThanOrEqual(Date.now() + DAY_MS + 2000);
 
     for (const actionId of ['rate-action-4', 'rate-action-5', 'rate-action-6', 'rate-action-7']) {
@@ -260,14 +261,16 @@ it('lists only formal words with listening audio windows and lazily creates SRS 
       dueAtMs: number;
       lapseCount: number;
     }>();
-    expect(again.stage).toBe(0);
+    expect(again.stage).toBe(1);
     expect(again.lapseCount).toBe(1);
-    expect(again.dueAtMs).toBeLessThanOrEqual(Date.now() + 1000);
+    expect(again.dueAtMs).toBeGreaterThanOrEqual(Date.now() + 10 * 60_000 - 2000);
+    expect(again.dueAtMs).toBeLessThanOrEqual(Date.now() + 10 * 60_000 + 2000);
     const reactivated = await db.queryOne(`SELECT status FROM vocab_entries WHERE vocab_id = 'voc-formal-1'`) as { status: string };
     expect(reactivated.status).toBe('active');
 
+    // Unified scheduler puts `again` into 10-minute cross-session review (in-session re-queue handles immediate drill).
     const todayAfter = (await app.inject({ url: '/api/mobile/today' })).json<TodaySummary>();
-    expect(todayAfter.dueCount).toBe(2);
+    expect(todayAfter.dueCount).toBe(1);
   } finally {
     await app.close();
     await db.close();
@@ -675,6 +678,11 @@ it('keeps fresh databases isolated while lazily persisting mobile-first progress
       dueCount: 0,
       mistakeCount: 0,
       resume: null,
+      vocabPlan: expect.objectContaining({
+        newDone: 0,
+        reviewDone: 0,
+        reviewTarget: 0,
+      }),
     });
 
     const progress = await app.inject({

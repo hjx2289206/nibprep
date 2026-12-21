@@ -30,7 +30,9 @@ import {
   Volume2,
 } from 'lucide-vue-next';
 import { apiRequest, makeActionId } from '../api/client';
-import { PAGE_ACTIONS } from '@shared/ai/pageActions';
+import { PAGE_ACTIONS } from '@shared/ai/pageActionConstants';
+import { usePracticeFocusMode } from '../composables/usePracticeFocusMode';
+import { usePracticeShortcuts } from '../composables/usePracticeShortcuts';
 import { WebAudioSnippetPlayer } from '../stylus/webAudioSnippet';
 import { useListeningPlayer, type ListeningWindow } from '../composables/useListeningPlayer';
 import type { AiClientContext, AiTeachingScene } from '../api/ai';
@@ -924,6 +926,41 @@ const currentQuestion = computed<ListeningQuestionView | null>(() => {
   return data.questions.find((q) => q.itemId === activeItemId.value) ?? data.questions[0] ?? null;
 });
 
+const { isFocused: listeningFocused, toggleFocus: toggleListeningFocus, exitFocus: exitListeningFocus } = usePracticeFocusMode();
+
+function stepListeningQuestion(delta: -1 | 1): void {
+  const all = segmentStates.value.flatMap((state) => state.data.questions);
+  if (!all.length) return;
+  const idx = Math.max(0, all.findIndex((q) => q.itemId === currentQuestion.value?.itemId));
+  const next = all[Math.min(Math.max(0, idx + delta), all.length - 1)];
+  if (next) activeItemId.value = next.itemId;
+}
+
+usePracticeShortcuts({
+  enabled: () => Boolean(attemptData.value && attemptData.value.attempt.mode === 'practice'),
+  optionKeys: () => (currentQuestion.value?.options ?? []).map((o) => o.key.toUpperCase()),
+  onChoose: (key) => {
+    const state = activeSegmentState.value;
+    const q = currentQuestion.value;
+    if (!state || !q || q.isChecked) return;
+    void chooseOption(state, q, key);
+  },
+  onPrev: () => stepListeningQuestion(-1),
+  onNext: () => stepListeningQuestion(1),
+  onTogglePlay: () => {
+    const state = activeSegmentState.value;
+    if (state) void toggleSegmentPlayback(state);
+  },
+  onToggleFocus: toggleListeningFocus,
+  onEscape: () => {
+    if (drawerOpen.value) {
+      drawerOpen.value = false;
+      return;
+    }
+    if (listeningFocused.value) exitListeningFocus();
+  },
+});
+
 const activeCheckSummary = computed<SegmentCheckSummary | null>(
   () => activeSegmentState.value?.checkSummary ?? null,
 );
@@ -1608,6 +1645,8 @@ onDeactivated(() => {
   if (isLoadingSnippet.value || isPlayingSnippet.value) stopSnippetPlaybackAndRestore();
   if (isPlayingMain.value) pauseMainPlayback();
   void flushListeningProgress();
+  // Release decoded full-track PCM AudioBuffer while cached in KeepAlive to avoid iPad/Safari OOM.
+  snippetPlayer.dispose();
 });
 
 onActivated(() => {

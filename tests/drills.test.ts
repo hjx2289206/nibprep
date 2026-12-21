@@ -169,7 +169,7 @@ describe('AI teaching cards: whitelist sanitization and interactive tools', () =
   });
 
   afterEach(async () => {
-    await db.close();
+    await db?.close();
   });
 
   it('sanitizes cards to allowed display fields only and drops technical keys/raw JSON', () => {

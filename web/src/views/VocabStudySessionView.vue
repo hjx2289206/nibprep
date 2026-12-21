@@ -24,7 +24,7 @@ import {
   VolumeX,
   Zap,
 } from 'lucide-vue-next';
-import { apiRequest } from '../api/client';
+import { apiRequest, makeActionId } from '../api/client';
 import { WebAudioSnippetPlayer } from '../stylus/webAudioSnippet';
 
 interface StudyContext {
@@ -402,6 +402,7 @@ async function onMasterEasy() {
         bookId: card.bookId,
         rating: 'easy',
         hintUsed: false,
+        actionId: makeActionId('study-rate'),
       }),
     });
     today.value = res.today;
@@ -432,6 +433,7 @@ async function onHintKnownAsUnfamiliar() {
         bookId: card.bookId,
         rating: 'unfamiliar',
         hintUsed: true,
+        actionId: makeActionId('study-rate'),
       }),
     });
     today.value = res.today;
@@ -472,6 +474,7 @@ async function onHintStillUnknown() {
         bookId: card.bookId,
         rating: 'again',
         hintUsed: true,
+        actionId: makeActionId('study-rate'),
       }),
     });
     today.value = res.today;
@@ -511,6 +514,7 @@ async function onConfirmKnown() {
         bookId: card.bookId,
         rating: 'known',
         hintUsed: false,
+        actionId: makeActionId('study-rate'),
       }),
     });
     today.value = res.today;
@@ -537,6 +541,7 @@ async function onMistakeMarkUnfamiliar() {
         bookId: card.bookId,
         rating: 'unfamiliar',
         hintUsed: false,
+        actionId: makeActionId('study-rate'),
       }),
     });
     today.value = res.today;
@@ -1228,7 +1233,7 @@ onBeforeUnmount(() => {
         </div>
         <h1>本轮四级记忆已完成！</h1>
         <p class="study-done-sub">
-          已将复习结果同步至你的四级词书进度、记忆曲线与 AI 四维学习画像。
+          复习进度已同步
         </p>
 
         <div class="study-done-stats">

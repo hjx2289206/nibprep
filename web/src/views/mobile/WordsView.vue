@@ -368,33 +368,12 @@ async function rate(rating: WordRating) {
   ratingPending.value = true;
   rateError.value = '';
   const modeAtRequest = mode.value;
-  const previousStage = card.stage;
   try {
     const res = await apiRequest<RateWordResult>(
       `/api/mobile/words/${encodeURIComponent(card.vocabId)}/rate`,
       {
         method: 'POST',
         body: JSON.stringify({ rating, actionId: makeActionId('mobile-rate') }),
-      },
-    );
-    const source = card.sources?.[0];
-    trackLearning(
-      LEARNING_EVENT_TYPE.vocab.reviewed,
-      {
-        paperId: source?.paperId,
-        itemId: source?.itemId,
-        materialFingerprint: source ? `${source.paperId}:${source.itemId}` : undefined,
-      },
-      {
-        vocabId: card.vocabId,
-        lemma: card.word,
-        rating,
-        stageBefore: previousStage,
-        stageAfter: res.stage,
-        lapseCount: res.lapseCount,
-        intervalDays: Math.max(0, Math.round((res.dueAtMs - Date.now()) / 86_400_000)),
-        mode: modeAtRequest,
-        source: 'mobile_words',
       },
     );
     const stored = words.value.find((word) => word.vocabId === card.vocabId) ?? card;
@@ -838,7 +817,6 @@ onBeforeUnmount(() => {
             <template v-else-if="words.length === 0">
               <BookOpenText aria-hidden="true" />
               <h2>词本还是空的</h2>
-              <p>在阅读或听力练习里点击英文单词收藏，手机端会同步你的生词本。</p>
               <div class="mobile-empty-actions">
                 <RouterLink to="/practice" class="mobile-btn-primary">去阅读收藏</RouterLink>
                 <RouterLink to="/listening" class="mobile-btn-secondary">去听力收藏</RouterLink>
@@ -848,7 +826,6 @@ onBeforeUnmount(() => {
             <template v-else-if="total > 0 && completedIds.length >= total">
               <CheckCircle2 aria-hidden="true" />
               <h2>今日待复习已完成</h2>
-              <p>本轮到期单词已全部安排下次复习，保持节奏就好。</p>
               <div class="mobile-empty-actions">
                 <button type="button" class="mobile-btn-primary" @click="openListMode">浏览词表</button>
                 <button

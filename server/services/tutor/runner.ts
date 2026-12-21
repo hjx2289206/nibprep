@@ -61,7 +61,7 @@ import {
 } from './toolSteps.js';
 import { withLocalGpuLease } from './gpuLease.js';
 import { buildDeterministicReviewCard, normalizeAiCard } from './drills.js';
-import { assertExamLockedError, hasInProgressExam } from './examLock.js';
+import { assertExamLockedError, hasInProgressExam, subscribeExamStart } from './examLock.js';
 import { loadAttemptItemUserState } from './itemAccess.js';
 import { enqueueAiJob } from './jobs.js';
 import {
@@ -885,7 +885,9 @@ export class TutorRuntime {
     }
 
     setImmediate(() => {
-      void this.executeRun(runId).catch(() => undefined);
+      void this.executeRun(runId).catch((err) => {
+        console.error(`[InkPrep Tutor] unhandled error in executeRun(${runId}):`, err);
+      });
     });
 
     return {
@@ -1577,34 +1579,32 @@ export class TutorRuntime {
     const signal = active.abortController.signal;
     const batcher = new TextDeltaBatcher(async (delta) => {
       if (signal.aborted) return;
-      if (await hasInProgressExam(this.db, run.user_id)) {
-        active.abortReason = 'exam_lock';
-        active.abortController.abort();
-        return;
-      }
       await this.emit(runId, 'text_delta', { delta });
     });
     // Raw model reasoning is never emitted or persisted; only the safe
     // thinking-status summary below may reach the client/history.
     // Promptly abort an already-running AI turn (model step, approval wait, client
     // action, tool execution) as soon as any device starts an exam for this account.
+    const abortForExamLock = () => {
+      if (signal.aborted || active.finalized) return;
+      active.abortReason = 'exam_lock';
+      active.abortController.abort();
+      this.wakeRun(runId);
+    };
+    const unsubscribeExamStart = subscribeExamStart(run.user_id, abortForExamLock);
     let examWatchBusy = false;
     const examWatchTimer = setInterval(() => {
       if (signal.aborted || active.finalized || examWatchBusy) return;
       examWatchBusy = true;
       void hasInProgressExam(this.db, run.user_id)
         .then((locked) => {
-          if (locked && !signal.aborted) {
-            active.abortReason = 'exam_lock';
-            active.abortController.abort();
-            this.wakeRun(runId);
-          }
+          if (locked) abortForExamLock();
         })
         .catch(() => undefined)
         .finally(() => {
           examWatchBusy = false;
         });
-    }, parsePositiveInt(this.env.INKPREP_TUTOR_EXAM_WATCH_MS, 500));
+    }, parsePositiveInt(this.env.INKPREP_TUTOR_EXAM_WATCH_MS, 2_000));
     examWatchTimer.unref?.();
 
     let assistantText = '';
@@ -1933,8 +1933,9 @@ export class TutorRuntime {
         modelAlias = config.alias;
         const unmetered = run.max_steps === -1 && this.env.INKPREP_TUTOR_UNMETERED === '1';
         const timeoutMs = parsePositiveInt(this.env.INKPREP_AI_TIMEOUT_MS, unmetered ? 120_000 : 25_000);
-        const maxSteps = unmetered ? Infinity : Math.min(run.max_steps, skillPlan?.maxSteps ?? Infinity);
-        const maxToolCalls = unmetered ? Infinity : Math.min(run.max_tool_calls, skillPlan?.maxToolCalls ?? Infinity);
+        // Even in unmetered acceptance mode, enforce a high hard safety cap to prevent runaway loops.
+        const maxSteps = unmetered ? 40 : Math.min(run.max_steps, skillPlan?.maxSteps ?? Infinity);
+        const maxToolCalls = unmetered ? 60 : Math.min(run.max_tool_calls, skillPlan?.maxToolCalls ?? Infinity);
         const toolHistory: string[] = [];
         let stopLoop = false;
 
@@ -2348,6 +2349,7 @@ export class TutorRuntime {
       } catch {
         // DB may be closing during shutdown; never leak unhandled rejections.
       } finally {
+        unsubscribeExamStart();
         clearInterval(examWatchTimer);
         batcher.stop();
         if (active.detachTimer) {

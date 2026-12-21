@@ -9,6 +9,7 @@ import { apiRequest } from '../../api/client';
 import AiConfirmCard from './AiConfirmCard.vue';
 import AiHarnessTimeline from './AiHarnessTimeline.vue';
 import AiScenePreview from './AiScenePreview.vue';
+import CollapsibleAnswer from './CollapsibleAnswer.vue';
 import InkUiRenderer from './InkUiRenderer.vue';
 import { legacyCardDocument } from './legacyCard';
 import { formatPaperItemLabel, sanitizeThinkingSummary } from './harness';
@@ -53,6 +54,11 @@ const emit = defineEmits<{
 const inlineCardNotice = ref('');
 const copiedMessageId = ref('');
 const inlineCardStates = reactive<Record<string, Record<string, unknown>>>({});
+const expandedMessageIds = reactive<Record<string, boolean>>({});
+
+function toggleMessageExpanded(messageId: string): void {
+  expandedMessageIds[messageId] = !expandedMessageIds[messageId];
+}
 
 async function copyAssistantText(message: AiMessage): Promise<void> {
   const text = (message.contentMd ?? '').trim();
@@ -333,12 +339,13 @@ async function submitFeedback(message: AiMessage, feedback: FeedbackValue): Prom
           :run-status="runStatus"
         />
 
-        <div
+        <CollapsibleAnswer
           v-if="message.contentMd && !message.redacted"
-          class="ai-assistant-content ai-markdown"
-          data-ai-message-content
-          v-html="renderSafeMarkdown(message.contentMd)"
-        ></div>
+          :html="renderSafeMarkdown(message.contentMd)"
+          :expanded="Boolean(expandedMessageIds[message.messageId])"
+          :streaming="isStreaming(message)"
+          @toggle="toggleMessageExpanded(message.messageId)"
+        />
         <div
           v-else-if="isStreaming(message)"
           class="ai-thinking"

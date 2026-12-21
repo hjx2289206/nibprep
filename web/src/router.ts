@@ -81,5 +81,9 @@ export const router = createRouter({
       path: '/devices',
       redirect: (to) => ({ path: '/settings', query: { ...to.query, tab: 'devices' } }),
     },
+    {
+      path: '/:pathMatch(.*)*',
+      redirect: '/',
+    },
   ],
 });

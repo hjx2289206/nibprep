@@ -166,7 +166,6 @@ onMounted(async () => {
       <div class="devices-head">
         <div>
           <h1 class="page-title">设备与隐私</h1>
-          <p class="page-note">管理已配对设备、当前会话，以及私人内容离开当前设备的授权。</p>
         </div>
         <div class="devices-head-actions">
           <ThemeToggle surface="paper" />

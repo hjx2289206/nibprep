@@ -8,12 +8,14 @@ import { refreshAuthStatus } from './composables/useAuthStatus';
 import { runNavLeaveFlush, useNavMemoryStore } from './stores/navigation';
 import { useAiStore } from './stores/ai';
 import { initLearningTracker, flushLearningEvents } from './composables/useLearningTracker';
+import { exitPracticeFocusMode, usePracticeFocusMode } from './composables/usePracticeFocusMode';
 import './styles/mobile.css';
 
 const route = useRoute();
 const router = useRouter();
 const navMemory = useNavMemoryStore();
 const aiStore = useAiStore();
+const { isFocused: practiceFocused } = usePracticeFocusMode();
 const { isCompact, isTablet, isDesktop, isCompactLandscape, syncViewport } = useDeviceLayout();
 
 // Phone bottom tabs: 今日 / 背词 / 错题 / AI, plus 精听 as a one-tap review sub-view
@@ -87,6 +89,7 @@ function restoreScroll(fullPath: string) {
 
 const removeBeforeEach = router.beforeEach(async (to, from) => {
   if (to.fullPath !== from.fullPath) {
+    exitPracticeFocusMode();
     navMemory.remember(from.fullPath, { scrollY: Math.round(window.scrollY) });
     if (from.path === '/listening') {
       window.dispatchEvent(new Event('inkprep:flush-listening-progress'));
@@ -151,11 +154,21 @@ onBeforeUnmount(() => {
     <AppNavShell />
     <main class="app-main">
       <RouterView v-slot="{ Component, route: currentRoute }">
-        <KeepAlive :include="KEEP_ALIVE_NAMES" :max="16">
+        <KeepAlive :include="KEEP_ALIVE_NAMES" :max="6">
           <component :is="Component" :key="viewKey(currentRoute)" />
         </KeepAlive>
       </RouterView>
     </main>
+    <button
+      v-if="practiceFocused"
+      type="button"
+      class="practice-focus-exit"
+      data-practice-focus-exit
+      aria-label="退出专注模式"
+      @click="exitPracticeFocusMode"
+    >
+      退出专注（Esc）
+    </button>
     <OutOfDeviceConsentDialog />
   </div>
 </template>

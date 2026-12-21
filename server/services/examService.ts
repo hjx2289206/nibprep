@@ -25,6 +25,7 @@ import {
   validInkWidth,
 } from './inkData.js';
 import { inspectPaper } from './workbenchService.js';
+import { notifyExamStarted } from './tutor/examLock.js';
 
 export interface ExamAnomalyRecord {
   type:
@@ -657,6 +658,7 @@ export async function createExamAttempt(params: {
   await params.db.execute(`INSERT INTO attempts
         (attempt_id, user_id, paper_id, paper_version, exam, mode, status, started_at_ms, time_scale, stage_deadlines_json, tab_lease_token, anomalies_json, created_at)
        VALUES ($1, $2, $3, $4, $5, 'exam', 'in_progress', $6, $7, $8, $9, '[]', $10)`, [attemptId, currentUserId(), params.paperId, paperVersion, params.exam, startedAtMs, requestedScale, JSON.stringify(stageMeta), tabLeaseToken, now]);
+  notifyExamStarted(currentUserId());
 
   const clock = evaluateExamClock({
     exam: params.exam,

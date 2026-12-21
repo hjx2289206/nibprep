@@ -1,5 +1,38 @@
 import type { DbClient } from '../../db/database.js';
 
+const examStartListeners = new Map<string, Set<() => void>>();
+
+/**
+ * Subscribe to in-process exam-start notifications for a user so active AI runs
+ * abort immediately without requiring high-frequency DB polling.
+ */
+export function subscribeExamStart(userId: string, listener: () => void): () => void {
+  let set = examStartListeners.get(userId);
+  if (!set) {
+    set = new Set();
+    examStartListeners.set(userId, set);
+  }
+  set.add(listener);
+  return () => {
+    const current = examStartListeners.get(userId);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) examStartListeners.delete(userId);
+  };
+}
+
+export function notifyExamStarted(userId: string): void {
+  const set = examStartListeners.get(userId);
+  if (!set) return;
+  for (const listener of [...set]) {
+    try {
+      listener();
+    } catch {
+      // Ignore listener failure; exam creation must remain resilient.
+    }
+  }
+}
+
 /**
  * Global per-account exam lock: any in-progress exam attempt blocks AI, lookup
  * and retrieval from every device of that user until it is submitted/aborted.

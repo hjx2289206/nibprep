@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { Check, Flag, Plus, RotateCcw, X } from 'lucide-vue-next';
-import { RouterLink } from 'vue-router';
+import { BookOpen, Check, Flag, Headphones, Plus, RotateCcw, Sparkles, X } from 'lucide-vue-next';
+import { RouterLink, type RouteLocationRaw } from 'vue-router';
 import type { MistakeCheckResult, ReviewItem } from '@shared/mobileReview';
 import { apiRequest } from '../../api/client';
 
@@ -84,6 +84,63 @@ const correctOption = computed(() =>
   props.result ? props.item.options.find((option) => option.key === props.result!.correctAnswer) : null,
 );
 const correctKey = computed(() => props.result?.correctAnswer ?? '');
+
+const originalRoute = computed<RouteLocationRaw | null>(() => {
+  const item = props.item;
+  if (item.capabilities && !item.capabilities.openOriginal) return null;
+  if (item.type.startsWith('listen_') && item.source?.segmentId) {
+    return {
+      path: '/listening',
+      query: { fixture: `${item.paperId}|${item.source.segmentId}`, item: item.itemId },
+    };
+  }
+  if (item.type === 'word_bank') {
+    return { path: '/slots', query: { paperId: item.paperId, item: item.itemId } };
+  }
+  if (item.type === 'paragraph_match' && item.source?.materialId) {
+    return {
+      path: '/matching',
+      query: { fixture: `${item.paperId}|${item.source.materialId}`, item: item.itemId },
+    };
+  }
+  if (item.source?.materialId) {
+    return {
+      path: '/practice',
+      query: { fixture: `${item.paperId}|${item.source.materialId}`, item: item.itemId },
+    };
+  }
+  return null;
+});
+
+const intensiveRoute = computed<RouteLocationRaw | null>(() => {
+  const item = props.item;
+  if (!item.capabilities?.intensive || !item.source?.segmentId) return null;
+  return {
+    path: '/intensive',
+    query: { segment: item.source.segmentId, item: item.itemId },
+  };
+});
+
+const aiRoute = computed<RouteLocationRaw | null>(() => {
+  const item = props.item;
+  if (item.capabilities && !item.capabilities.aiHint && !item.capabilities.aiExplain) return null;
+  const canExplain = Boolean(props.result || item.capabilities?.aiExplain);
+  const prompt = canExplain
+    ? `请结合我的作答，解释第 ${item.printedNo} 题为什么错，并指出原文依据。`
+    : `请给我第 ${item.printedNo} 题的解题提示，先不要告诉我正确答案。`;
+  return {
+    path: '/ai',
+    query: {
+      paperId: item.paperId,
+      itemId: item.itemId,
+      ...(item.source?.materialId ? { materialId: item.source.materialId } : {}),
+      ...(item.source?.segmentId ? { segmentId: item.source.segmentId } : {}),
+      ...(item.source?.attemptId ? { attemptId: item.source.attemptId } : {}),
+      prompt,
+    },
+  };
+});
+const aiLabel = computed(() => (props.result || props.item.capabilities?.aiExplain ? 'AI 讲解' : 'AI 提示'));
 
 function optionClass(key: string) {
   return {
@@ -168,6 +225,7 @@ function choose(key: string) {
 
     <div class="mistake-card__actions">
       <button
+        v-if="item.context.trim()"
         type="button"
         class="mistake-btn mistake-btn--ghost"
         :aria-expanded="contextOpen"
@@ -175,6 +233,33 @@ function choose(key: string) {
       >
         {{ contextOpen ? '收起原文依据' : '展开原文依据' }}
       </button>
+      <RouterLink
+        v-if="originalRoute"
+        :to="originalRoute"
+        class="mistake-btn mistake-btn--ghost"
+        data-mistake-open-original
+      >
+        <BookOpen class="mistake-btn__icon" aria-hidden="true" />
+        回到原题
+      </RouterLink>
+      <RouterLink
+        v-if="intensiveRoute"
+        :to="intensiveRoute"
+        class="mistake-btn mistake-btn--ghost"
+        data-mistake-open-intensive
+      >
+        <Headphones class="mistake-btn__icon" aria-hidden="true" />
+        进入精听
+      </RouterLink>
+      <RouterLink
+        v-if="aiRoute"
+        :to="aiRoute"
+        class="mistake-btn mistake-btn--ghost"
+        data-mistake-open-ai
+      >
+        <Sparkles class="mistake-btn__icon" aria-hidden="true" />
+        {{ aiLabel }}
+      </RouterLink>
       <button
         v-if="!result"
         type="button"

@@ -1,5 +1,5 @@
 import { computed, onBeforeUnmount, ref } from 'vue';
-import { PAGE_ACTIONS } from '@shared/ai/pageActions';
+import { PAGE_ACTIONS } from '@shared/ai/pageActionConstants';
 import type {
   AiClientActionOutcome,
   AiClientActionPayload,

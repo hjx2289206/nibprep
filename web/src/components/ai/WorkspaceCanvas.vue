@@ -12,7 +12,7 @@ import {
   RotateCcw,
   WifiOff,
 } from 'lucide-vue-next';
-import { collectUiNodes } from '@shared/ai/uiDocument';
+import { collectUiNodes } from '@shared/ai/uiTree';
 import { useWorkspace } from '../../composables/useWorkspace';
 import type { WorkspaceRevision } from '../../api/workspaces';
 import type { UiActionBus } from './workspaceContext';

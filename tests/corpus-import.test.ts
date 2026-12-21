@@ -64,7 +64,7 @@ describe('2025 corpus expansion import (real PostgreSQL test schemas)', () => {
   });
 
   afterEach(async () => {
-    await db.close();
+    await db?.close();
   });
 
   it('imports all 5 papers as unpublished drafts while preserving the full 342 CET4 and 784 2025 position scopes', async () => {

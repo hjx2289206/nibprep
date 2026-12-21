@@ -22,7 +22,9 @@ import {
 } from 'vue';
 import { useRoute } from 'vue-router';
 import { Lightbulb, RotateCcw, Sparkles } from 'lucide-vue-next';
-import { PAGE_ACTIONS } from '@shared/ai/pageActions';
+import { PAGE_ACTIONS } from '@shared/ai/pageActionConstants';
+import { usePracticeFocusMode } from '../composables/usePracticeFocusMode';
+import { usePracticeShortcuts } from '../composables/usePracticeShortcuts';
 import { apiRequest, makeActionId } from '../api/client';
 import { usePageCapability, validateSceneTarget } from '../composables/usePageCapability';
 import { useTeachingSceneController } from '../composables/useTeachingSceneController';
@@ -625,6 +627,28 @@ function stepQuestion(delta: number) {
   const next = Math.min(Math.max(0, activeQuestionIndex.value + delta), total - 1);
   if (next !== activeQuestionIndex.value) activeQuestionIndex.value = next;
 }
+
+const { isFocused: readingFocused, toggleFocus: toggleReadingFocus, exitFocus: exitReadingFocus } = usePracticeFocusMode();
+
+usePracticeShortcuts({
+  enabled: () => Boolean(attemptData.value && attemptData.value.attempt.mode === 'practice'),
+  optionKeys: () => (currentQuestion.value?.options ?? []).map((o) => o.key.toUpperCase()),
+  onChoose: (key) => {
+    const q = currentQuestion.value;
+    if (!q || q.isChecked) return;
+    void chooseFor(q, key);
+  },
+  onPrev: () => stepQuestion(-1),
+  onNext: () => stepQuestion(1),
+  onToggleFocus: toggleReadingFocus,
+  onEscape: () => {
+    if (drawerOpen.value) {
+      drawerOpen.value = false;
+      return;
+    }
+    if (readingFocused.value) exitReadingFocus();
+  },
+});
 
 function goAdjacentReading(delta: -1 | 1) {
   const target = delta < 0 ? prevReading.value : nextReading.value;

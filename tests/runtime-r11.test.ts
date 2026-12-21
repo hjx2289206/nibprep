@@ -17,6 +17,7 @@ import {
 } from '../server/services/tutor/tools.js';
 import { clientActionAckToToolResult } from '../server/services/tutor/runner.js';
 import { listSessionMessages } from '../server/services/tutor/history.js';
+import { initializePracticeScopeStates } from '../server/services/tutor/itemAccess.js';
 
 const baseSceneV10 = {
   sceneId: 'scene-r11-compat',
@@ -272,6 +273,7 @@ describe('R11 runtime contracts: page actions, teaching scene v1.1, tool schemas
        VALUES ($1, $2, $3, 'v1', 'CET4', 'practice', 'in_progress', $4, $5)`,
       ['att-redact-no-query', userId, paperId, Date.now(), nowIso],
     );
+    await initializePracticeScopeStates(db, 'att-redact-no-query', [itemId], nowIso);
     await db.execute(
       `INSERT INTO learning_workspaces (workspace_id, user_id, kind, title, doc_jsonb)
        VALUES ('ws-redact-test', $1, 'drill_session', '测试工作区', '{}'::jsonb)`,
@@ -315,8 +317,9 @@ describe('R11 runtime contracts: page actions, teaching scene v1.1, tool schemas
     expect(bogusAttemptView[0].redacted).toBe(true);
 
     await db.execute(
-      `INSERT INTO attempt_item_states (attempt_id, item_id, hint_level, checked_at, updated_at)
-       VALUES ('att-redact-no-query', $1, 0, $2, $2)`,
+      `UPDATE attempt_item_states
+          SET checked_at = $2, updated_at = $2
+        WHERE attempt_id = 'att-redact-no-query' AND item_id = $1`,
       [itemId, nowIso],
     );
     const unlockedView = await listSessionMessages(db, userId, 'ses-redact-test', {});

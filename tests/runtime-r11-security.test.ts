@@ -11,6 +11,7 @@ import {
 } from '../server/services/tutor/history.js';
 import { TutorRuntime } from '../server/services/tutor/runner.js';
 import { enqueueAiJob, runTutorJobsOnce } from '../server/services/tutor/jobs.js';
+import { initializePracticeScopeStates } from '../server/services/tutor/itemAccess.js';
 import { PAGE_ACTIONS } from '../shared/ai/pageActions.js';
 
 interface DispatchActive {
@@ -75,8 +76,8 @@ describe('R11 runtime cross-channel answer firewall and real page-action ACK flo
   });
 
   afterEach(async () => {
-    await app.close();
-    await db.close();
+    await app?.close();
+    await db?.close();
   });
 
   it('blocks old run SSE replay/session title while locked, then restores replay once the practice item is unlocked', async () => {
@@ -169,6 +170,7 @@ describe('R11 runtime cross-channel answer firewall and real page-action ACK flo
        VALUES ('att-sse-guard', $1, $2, 'v1', 'CET4', 'practice', 'in_progress', $3, $4)`,
       [userId, paperId, nowMs - 30_000, attemptIso],
     );
+    await initializePracticeScopeStates(db, 'att-sse-guard', [itemId], attemptIso);
 
     // Locked practice: session title/list/detail and old SSE run must not leak the answer.
     const sessionDetailLocked = await app.inject({
@@ -235,8 +237,9 @@ describe('R11 runtime cross-channel answer firewall and real page-action ACK flo
 
     // Unlocked/authorized practice: title is restored, messages and SSE replay work again.
     await db.execute(
-      `INSERT INTO attempt_item_states (attempt_id, item_id, hint_level, checked_at, updated_at)
-       VALUES ('att-sse-guard', $1, 0, $2, $2)`,
+      `UPDATE attempt_item_states
+          SET checked_at = $2, updated_at = $2
+        WHERE attempt_id = 'att-sse-guard' AND item_id = $1`,
       [itemId, new Date(nowMs + 1_000).toISOString()],
     );
     expect(await listLockedSessionIds(db, userId)).not.toContain('ses-sse-guard');

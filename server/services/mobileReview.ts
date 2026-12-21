@@ -1,4 +1,6 @@
-import { getVocabStudyOverview } from './vocabStudy.js';
+import { getVocabStudyOverview, listDueVocabLemmas, rateStudyWord } from './vocabStudy.js';
+import { assertExamLockedError, hasInProgressExam } from './tutor/examLock.js';
+import { evaluateItemPermissions } from './tutor/itemAccess.js';
 import { currentUserId } from '../auth/identity.js';
 import crypto from 'node:crypto';
 import type { DbClient } from '../db/database.js';
@@ -252,6 +254,26 @@ async function loadReviewWords(
       nextReviewAt: next,
     });
   }
+  const progressByLemma = new Map<
+    string,
+    { stage: number; lapseCount: number; dueAtMs: number; nextReviewAt: string | null }
+  >();
+  const progressRows = await db.query(
+    `SELECT lemma, stage, lapse_count, mastery_status, next_review_at
+       FROM vocab_word_progress
+      WHERE user_id = $1 AND mastery_status <> 'new'`,
+    [userId],
+  ) as Array<Record<string, unknown>>;
+  for (const r of progressRows) {
+    const next = r.next_review_at ? String(r.next_review_at) : null;
+    const parsed = next ? Date.parse(next) : NaN;
+    progressByLemma.set(String(r.lemma ?? '').toLowerCase(), {
+      stage: Number(r.stage ?? 0),
+      lapseCount: Number(r.lapse_count ?? 0),
+      dueAtMs: Number.isFinite(parsed) ? parsed : 0,
+      nextReviewAt: next,
+    });
+  }
 
   const allContexts: VocabContextRow[] = [];
   for (const entry of entries) {
@@ -361,7 +383,8 @@ async function loadReviewWords(
     const sourceLabel = primaryPrinted
       ? `${paperInfo?.label ?? primary.paperId} · 第 ${primaryPrinted} 题`
       : (paperInfo?.label ?? primary.paperId);
-    const state = states.get(vocabId);
+    const lemmaLower = String(entry.lemma ?? '').toLowerCase();
+    const state = progressByLemma.get(lemmaLower) ?? states.get(vocabId);
     const word: ReviewWord = {
       vocabId,
       word: String(entry.lemma ?? ''),
@@ -813,9 +836,20 @@ async function loadMistakeItems(
       if (wanted) material = (materialsByPaperType.get(`${latest.paperId}\0${wanted}`) ?? [])[0] ?? null;
     }
     const paperInfo = paperInfos.get(latest.paperId);
+    const permResult = await evaluateItemPermissions(db, userId, latest.itemId, {
+      attemptId: latest.attemptId,
+    });
+    const isGradedWrong = p.state.wrongCount > 0 && permResult.reason !== 'exam_in_progress';
     const item = await buildReviewItem(db, latest, paperInfo, p.state, {
       material,
       listeningCues: latest.segmentId ? cuesBySegment.get(latest.segmentId) ?? [] : [],
+      permissions: {
+        subtitles: isGradedWrong || permResult.permissions.subtitles,
+        evidence: isGradedWrong || permResult.permissions.evidence,
+        answer: isGradedWrong || permResult.permissions.answer,
+        hints: permResult.permissions.hints,
+      },
+      attemptId: latest.attemptId,
     });
     items.push({
       candidate: { item, row: latest, latestMistakeAt: p.latestMistakeAt, mistakeFingerprint: p.mistakeFingerprint },
@@ -928,6 +962,13 @@ async function buildReviewItem(
   preloaded?: {
     material: { type: string; content: Record<string, unknown> } | null;
     listeningCues: Array<Record<string, unknown>>;
+    permissions?: {
+      subtitles: boolean;
+      evidence: boolean;
+      answer: boolean;
+      hints: boolean;
+    };
+    attemptId?: string;
   },
 ): Promise<ReviewItem> {
   const payload = parseJsonRecord(row.payloadJson);
@@ -997,33 +1038,45 @@ async function buildReviewItem(
     options = parseWordBankOptions(content);
   }
 
+  const allowListeningEvidence = preloaded?.permissions
+    ? preloaded.permissions.evidence || preloaded.permissions.subtitles
+    : true;
+  const allowReadingEvidence = preloaded?.permissions ? preloaded.permissions.evidence : true;
+
   let context = '';
   if (isListening) {
-    const cues = preloaded
-      ? preloaded.listeningCues
-      : row.segmentId
-        ? (await db.query(`SELECT cue_id, kind, text FROM listening_cues
-               WHERE segment_id = $1 ORDER BY order_index ASC`, [row.segmentId]) as Array<Record<string, unknown>>)
-        : [];
-    const evidenceIds = new Set(
-      Array.isArray(payload.evidenceCueIds)
-        ? (payload.evidenceCueIds as unknown[]).map((x) => String(x))
-        : [],
-    );
-    const evidenceTexts = cues
-      .filter((c) => evidenceIds.has(String(c.cue_id)))
-      .map((c) => String(c.text ?? '').trim())
-      .filter(Boolean);
-    if (evidenceTexts.length) {
-      context = evidenceTexts.join(' ');
-    } else if (typeof payload.evidenceExcerpt === 'string' && payload.evidenceExcerpt.trim()) {
-      context = payload.evidenceExcerpt.trim();
-    } else {
-      context = cues
-        .filter((c) => c.kind === 'utterance')
+    // Never expose listening evidence sentences or transcript cues for unchecked/unsure items.
+    if (allowListeningEvidence) {
+      const cues = preloaded
+        ? preloaded.listeningCues
+        : row.segmentId
+          ? (await db.query(`SELECT cue_id, kind, text FROM listening_cues
+                 WHERE segment_id = $1 ORDER BY order_index ASC`, [row.segmentId]) as Array<Record<string, unknown>>)
+          : [];
+      const evidenceIds = new Set(
+        Array.isArray(payload.evidenceCueIds)
+          ? (payload.evidenceCueIds as unknown[]).map((x) => String(x))
+          : [],
+      );
+      const evidenceTexts = cues
+        .filter((c) => evidenceIds.has(String(c.cue_id)))
         .map((c) => String(c.text ?? '').trim())
-        .filter(Boolean)
-        .join(' ');
+        .filter(Boolean);
+      if (evidenceTexts.length && (preloaded?.permissions ? preloaded.permissions.evidence : true)) {
+        context = evidenceTexts.join(' ');
+      } else if (
+        typeof payload.evidenceExcerpt === 'string' &&
+        payload.evidenceExcerpt.trim() &&
+        (preloaded?.permissions ? preloaded.permissions.evidence : true)
+      ) {
+        context = payload.evidenceExcerpt.trim();
+      } else if (preloaded?.permissions ? preloaded.permissions.subtitles : true) {
+        context = cues
+          .filter((c) => c.kind === 'utterance')
+          .map((c) => String(c.text ?? '').trim())
+          .filter(Boolean)
+          .join(' ');
+      }
     }
   } else if (type === 'word_bank') {
     const paragraphs = rawParagraphs.map(paragraphPlainText).filter(Boolean);
@@ -1045,7 +1098,7 @@ async function buildReviewItem(
       .filter(Boolean);
     if (paragraphs.length) {
       context = paragraphs.join('\n\n');
-    } else if (typeof payload.evidenceExcerpt === 'string' && payload.evidenceExcerpt.trim()) {
+    } else if (allowReadingEvidence && typeof payload.evidenceExcerpt === 'string' && payload.evidenceExcerpt.trim()) {
       context = payload.evidenceExcerpt.trim();
     }
   }
@@ -1062,6 +1115,17 @@ async function buildReviewItem(
     context,
     wrongCount: state.wrongCount,
     paperLabel: paperInfo?.label,
+    source: {
+      ...(row.sectionMaterialId ? { materialId: row.sectionMaterialId } : {}),
+      ...(row.segmentId ? { segmentId: row.segmentId } : {}),
+      ...(preloaded?.attemptId ? { attemptId: preloaded.attemptId } : {}),
+    },
+    capabilities: {
+      openOriginal: Boolean(row.segmentId || row.sectionMaterialId || type === 'word_bank'),
+      intensive: Boolean(isListening && row.segmentId && paperInfo?.audioAvailable),
+      aiHint: preloaded?.permissions ? preloaded.permissions.hints : true,
+      aiExplain: preloaded?.permissions ? preloaded.permissions.answer : false,
+    },
   };
 }
 
@@ -1302,7 +1366,10 @@ export function registerMobileReview(app: FastifyInstance, db: DbClient): void {
     const paperInfos = await loadAllowedPaperInfos(db, blocked);
     const words = await loadReviewWords(db, userId, nowMs);
     const mistakes = await loadMistakeItems(db, userId, paperInfos);
-    const dueCount = words.filter((w) => w.dueAtMs <= nowMs).length;
+    const dueLemmaSet = new Set<string>();
+    for (const w of words) {
+      if (w.dueAtMs <= nowMs) dueLemmaSet.add(w.word.toLowerCase());
+    }
     const mistakeCount = mistakes.filter((m) => !m.item.mastered).length;
     const { entries } = await loadAvailableTracks(db, userId, paperInfos);
     let resume: MobileTrack | null = null;
@@ -1314,10 +1381,19 @@ export function registerMobileReview(app: FastifyInstance, db: DbClient): void {
         resume = entry.track;
       }
     }
-    const studyOverview = await getVocabStudyOverview(db, userId).catch(() => null);
+    const [studyOverview, dueStudyLemmas] = await Promise.all([
+      getVocabStudyOverview(db, userId).catch(() => null),
+      listDueVocabLemmas(db, userId, nowMs).catch(() => [] as string[]),
+    ]);
+    const remainingStudyBudget = studyOverview
+      ? Math.max(0, studyOverview.plan.dailyReviewLimit - studyOverview.today.reviewDone)
+      : dueStudyLemmas.length;
+    for (const lemma of dueStudyLemmas.slice(0, remainingStudyBudget)) {
+      dueLemmaSet.add(lemma);
+    }
     const activeBook = studyOverview?.books.find((b) => b.bookId === studyOverview.plan.activeBookId);
     const summary = {
-      dueCount: Math.max(dueCount, studyOverview?.today.reviewTarget ? Math.max(0, studyOverview.today.reviewTarget - studyOverview.today.reviewDone) : 0),
+      dueCount: dueLemmaSet.size,
       mistakeCount,
       resume,
       ...(studyOverview
@@ -1347,6 +1423,10 @@ export function registerMobileReview(app: FastifyInstance, db: DbClient): void {
 
   app.post('/api/mobile/words/:vocabId/rate', async (req, reply) => {
     const userId = currentUserId();
+    if (await hasInProgressExam(db, userId)) {
+      const err = assertExamLockedError('EXAM_MODE_VOCAB_BLOCKED') as Error & { statusCode: number; code: string };
+      return reply.code(err.statusCode).send({ error: err.code, message: err.message });
+    }
     const { vocabId } = req.params as { vocabId: string };
     const parsed = rateBodySchema.safeParse(req.body);
     if (!parsed.success) {
@@ -1367,40 +1447,38 @@ export function registerMobileReview(app: FastifyInstance, db: DbClient): void {
       return reply.code(404).send({ error: 'WORD_NOT_FOUND', vocabId });
     }
 
-    const nowMs = Date.now();
-    const nowIso = new Date(nowMs).toISOString();
-    return db.withTransaction(async (db) => {
-      const entryRow = await db.queryOne('SELECT status FROM vocab_entries WHERE vocab_id = $1 AND user_id = $2 FOR UPDATE', [vocabId, userId]);
-      if (!entryRow) return reply.code(404).send({error:'WORD_NOT_FOUND'});
-      const cached = await db.queryOne('SELECT response_json FROM action_idempotency WHERE action_id = $1', [scopedKey]);
-      if (cached) return JSON.parse(cached.response_json);
-      const prev = await db.queryOne(`SELECT stage, lapse_count, review_count FROM vocab_review_states WHERE vocab_id = $1`, [vocabId]) as { stage: number; lapse_count: number; review_count: number } | undefined;
-      const prevStatus = String(entryRow?.status ?? '');
-      const next = nextSrsState(rating, Number(prev?.stage ?? 0), Number(prev?.lapse_count ?? 0), nowMs);
-      const reviewCount = Number(prev?.review_count ?? 0) + 1;
-      const nextReviewAt = new Date(next.dueAtMs).toISOString();
-      await db.execute(`INSERT INTO vocab_review_states
-          (vocab_id, stage, interval_days, lapse_count, review_count, last_rating, last_reviewed_at, next_review_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-         ON CONFLICT(vocab_id) DO UPDATE SET
-           stage = excluded.stage,
-           interval_days = excluded.interval_days,
-           lapse_count = excluded.lapse_count,
-           review_count = excluded.review_count,
-           last_rating = excluded.last_rating,
-           last_reviewed_at = excluded.last_reviewed_at,
-           next_review_at = excluded.next_review_at`, [vocabId, next.stage, next.intervalDays, next.lapseCount, reviewCount, rating, nowIso, nextReviewAt]);
-      if (next.stage === 5) {
-        await db.execute(`UPDATE vocab_entries SET status = 'mastered' WHERE vocab_id = $1 AND user_id = $2`, [vocabId, userId]);
-      } else if (prevStatus === 'mastered') {
-        await db.execute(`UPDATE vocab_entries SET status = 'active' WHERE vocab_id = $1 AND user_id = $2 AND status = 'mastered'`, [vocabId, userId]);
-      }
-      const result: RateWordResult = { stage: next.stage, dueAtMs: next.dueAtMs, lapseCount: next.lapseCount };
-      await db.execute(`INSERT INTO action_idempotency
-          (action_id, raw_action_id, endpoint, attempt_id, resource_key, status_code, response_json, created_at)
-         VALUES ($1, $2, 'mobile_word_rate', '', $3, 200, $4, $5) ON CONFLICT DO NOTHING`, [scopedKey, actionId, vocabId, JSON.stringify(result), nowIso]);
-      return result;
+    const entryRow = await db.queryOne<{ lemma: string }>(
+      `SELECT lemma FROM vocab_entries WHERE vocab_id = $1 AND user_id = $2`,
+      [vocabId, userId],
+    );
+    if (!entryRow) return reply.code(404).send({ error: 'WORD_NOT_FOUND', vocabId });
+
+    const cached = await db.queryOne<{ response_json: string }>(
+      `SELECT response_json FROM action_idempotency WHERE action_id = $1`,
+      [scopedKey],
+    );
+    if (cached) return JSON.parse(cached.response_json);
+
+    // Delegate to the single authoritative vocabStudy scheduler & locked transaction.
+    const rated = await rateStudyWord(db, userId, {
+      lemma: entryRow.lemma,
+      vocabId,
+      rating,
+      actionId: scopedKey,
     });
+    const dueAtMs = Date.parse(rated.nextReviewAt);
+    const result: RateWordResult = {
+      stage: rated.stage,
+      dueAtMs: Number.isFinite(dueAtMs) ? dueAtMs : Date.now(),
+      lapseCount: rated.lapseCount,
+    };
+    await db.execute(
+      `INSERT INTO action_idempotency
+          (action_id, raw_action_id, endpoint, attempt_id, resource_key, status_code, response_json, created_at)
+       VALUES ($1, $2, 'mobile_word_rate', '', $3, 200, $4, $5) ON CONFLICT DO NOTHING`,
+      [scopedKey, actionId, vocabId, JSON.stringify(result), new Date().toISOString()],
+    );
+    return result;
   });
 
   app.get('/api/mobile/mistakes', async () => {
@@ -1412,6 +1490,10 @@ export function registerMobileReview(app: FastifyInstance, db: DbClient): void {
 
   app.post('/api/mobile/mistakes/:itemId/check', async (req, reply) => {
     const userId = currentUserId();
+    if (await hasInProgressExam(db, userId)) {
+      const err = assertExamLockedError('EXAM_IN_PROGRESS_LOCKED') as Error & { statusCode: number; code: string };
+      return reply.code(err.statusCode).send({ error: err.code, message: err.message });
+    }
     const { itemId } = req.params as { itemId: string };
     const parsed = checkBodySchema.safeParse(req.body);
     if (!parsed.success) {

@@ -231,7 +231,7 @@ describe('AI Harness history timeline redaction and toolSteps', () => {
   });
 
   afterEach(async () => {
-    await db.close();
+    await db?.close();
   });
 
   it('clears all toolSteps when locked (even if only tool calls reference the item) and returns safe steps when unlocked', async () => {

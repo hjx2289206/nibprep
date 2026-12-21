@@ -5,7 +5,7 @@ import { currentUserId } from '../../auth/identity.js';
 import type { DbClient } from '../../db/database.js';
 import {
   officialAudio,
-  trackHash,
+  trackHashAsync,
 } from '../officialAudio.js';
 import { MediaAssetError } from './errors.js';
 import { sendAssetStream, type AssetStreamSource } from './http.js';
@@ -131,25 +131,25 @@ function listDto(asset: MediaAssetRecord) {
   };
 }
 
-function resolveAssetSource(
+async function resolveAssetSource(
   asset: MediaAssetRecord,
   env: NodeJS.ProcessEnv,
   store: AssetRuntime['store'],
-): AssetStreamSource {
+): Promise<AssetStreamSource> {
   const storeMatches = Boolean(
     store &&
       store.provider === asset.storageProvider &&
       store.bucket === asset.bucket,
   );
-  const matchingLocalTrack = (): { file: string; size: number } | undefined => {
+  const matchingLocalTrack = async (): Promise<{ file: string; size: number } | undefined> => {
     if (asset.scope !== 'official_audio' || !asset.paperId) return undefined;
     const local = officialAudio(asset.paperId, env);
     if (!local) return undefined;
-    return trackHash(local) === asset.sha256 ? { file: local.file, size: local.size } : undefined;
+    return (await trackHashAsync(local)) === asset.sha256 ? { file: local.file, size: local.size } : undefined;
   };
 
   if (storeMatches && store) {
-    const local = matchingLocalTrack();
+    const local = await matchingLocalTrack();
     return {
       sha256: asset.sha256,
       sizeBytes: asset.sizeBytes,
@@ -160,7 +160,7 @@ function resolveAssetSource(
   }
 
   if (asset.scope === 'official_audio') {
-    const local = matchingLocalTrack();
+    const local = await matchingLocalTrack();
     if (local) {
       return {
         sha256: asset.sha256,
@@ -289,7 +289,7 @@ export function registerAssetRoutes(
       const asset = await authorizeMediaAssetAccess(db, parsedId.data, userId, {
         requireAudio: options.requireAudio,
       });
-      const source = resolveAssetSource(asset, env, store);
+      const source = await resolveAssetSource(asset, env, store);
       const query = req.query as Record<string, unknown>;
       const downloadFileName =
         options.allowDownload && query.download === '1' ? filenameForAsset(asset) : null;

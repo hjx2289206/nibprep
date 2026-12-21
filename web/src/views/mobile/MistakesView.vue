@@ -236,7 +236,6 @@ async function toggleMaster(item: ReviewItem) {
 
     <div v-else-if="!items.length" class="mobile-mistakes__state mobile-mistakes__state--empty" data-empty="all">
       <p class="mobile-mistakes__empty-title">暂无错题与存疑</p>
-      <p>在完整练习里做完并核对的错题，以及标记为存疑的题目，会汇总到这里。</p>
       <div class="mobile-mistakes__empty-actions">
         <RouterLink to="/practice" class="mobile-mistakes__link">去做阅读</RouterLink>
         <RouterLink to="/listening" class="mobile-mistakes__link">去做听力</RouterLink>

@@ -37,7 +37,7 @@ import AiSceneLayer from '../components/ai/AiSceneLayer.vue';
 import WritingDiffContent from '../components/ai/WritingDiffContent.vue';
 import WritingAnnotationView from '../components/ai/WritingAnnotationView.vue';
 import VisionDraftAssist from '../components/ai/VisionDraftAssist.vue';
-import { PAGE_ACTIONS } from '@shared/ai/pageActions';
+import { PAGE_ACTIONS } from '@shared/ai/pageActionConstants';
 import type { WritingDiffModel } from '@shared/ai/uiDocument';
 import { usePageCapability, validateSceneTarget } from '../composables/usePageCapability';
 import { useTeachingSceneController } from '../composables/useTeachingSceneController';

@@ -12,6 +12,39 @@ const DEFAULT_PAIRING_TTL_MINUTES = 30;
 const TOUCH_INTERVAL_MS = 60_000;
 const PAIR_WINDOW_MS = 10 * 60_000;
 const PAIR_MAX_FAILURES = 10;
+const MAX_FAILURE_BUCKETS = 10_000;
+const sessionRevokeListeners = new Map<string, Set<() => void>>();
+
+/**
+ * Subscribe to in-process session revocation notifications so active SSE streams
+ * close immediately when a device logs out or is revoked from another device.
+ */
+export function subscribeSessionRevoke(sessionHash: string, listener: () => void): () => void {
+  let set = sessionRevokeListeners.get(sessionHash);
+  if (!set) {
+    set = new Set();
+    sessionRevokeListeners.set(sessionHash, set);
+  }
+  set.add(listener);
+  return () => {
+    const current = sessionRevokeListeners.get(sessionHash);
+    if (!current) return;
+    current.delete(listener);
+    if (current.size === 0) sessionRevokeListeners.delete(sessionHash);
+  };
+}
+
+export function notifySessionRevoked(sessionHash: string): void {
+  const set = sessionRevokeListeners.get(sessionHash);
+  if (!set) return;
+  for (const listener of [...set]) {
+    try {
+      listener();
+    } catch {
+      // Ignore listener failure during logout/revocation.
+    }
+  }
+}
 const PUBLIC_PATHS = new Set([
   '/api/health',
   '/api/auth/status',
@@ -19,6 +52,15 @@ const PUBLIC_PATHS = new Set([
   '/api/auth/register',
   '/api/auth/login',
 ]);
+
+function isOwnerOnlyPath(pathname: string): boolean {
+  if (pathname === '/api/imports' || pathname.startsWith('/api/imports/')) return true;
+  if (pathname.startsWith('/api/workbench/')) return true;
+  if (/^\/api\/materials\/[^/]+\/(transcript|split-segments)$/.test(pathname)) return true;
+  if (/^\/api\/papers\/[^/]+\/(validate|publish|full-audio)$/.test(pathname)) return true;
+  if (/^\/api\/items\/[^/]+\/review$/.test(pathname)) return true;
+  return false;
+}
 
 const platformSchema = z.enum(['tablet', 'phone', 'desktop', 'unknown']);
 
@@ -55,13 +97,25 @@ const loginBodySchema = z
   })
   .strict();
 
-function hashPassword(password: string): string {
+function scryptAsync(password: string, salt: string, keylen: number, options: crypto.ScryptOptions): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, keylen, options, (err, derivedKey) => {
+      if (err) reject(err);
+      else resolve(derivedKey);
+    });
+  });
+}
+
+const DUMMY_PASSWORD_HASH =
+  'scrypt$16384$8$1$00000000000000000000000000000000$' + '0'.repeat(128);
+
+async function hashPassword(password: string): Promise<string> {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1 }).toString('hex');
+  const derived = (await scryptAsync(password, salt, 64, { N: 16384, r: 8, p: 1 })).toString('hex');
   return `scrypt$16384$8$1$${salt}$${derived}`;
 }
 
-function verifyPassword(password: string, stored: string): boolean {
+async function verifyPassword(password: string, stored: string): Promise<boolean> {
   const parts = stored.split('$');
   if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
   const N = Number(parts[1]);
@@ -71,7 +125,7 @@ function verifyPassword(password: string, stored: string): boolean {
   const expectedHex = parts[5];
   if (!Number.isFinite(N) || !Number.isFinite(r) || !Number.isFinite(p) || !salt || !expectedHex) return false;
   try {
-    const derived = crypto.scryptSync(password, salt, 64, { N, r, p });
+    const derived = await scryptAsync(password, salt, 64, { N, r, p });
     const expected = Buffer.from(expectedHex, 'hex');
     if (derived.length !== expected.length) return false;
     return crypto.timingSafeEqual(derived, expected);
@@ -110,7 +164,7 @@ function parsePositiveInt(raw: string | undefined, fallback: number): number {
   return Number.isInteger(n) && n > 0 ? n : fallback;
 }
 
-function ownerUserId(env: NodeJS.ProcessEnv): string {
+export function ownerUserId(env: NodeJS.ProcessEnv): string {
   return env.INKPREP_OWNER_USER_ID?.trim() || DEFAULT_OWNER_USER_ID;
 }
 
@@ -270,6 +324,28 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
   const pairingHash = pairingConfigured ? hashToken(pairingCode) : null;
   const failures = new Map<string, { count: number; resetAt: number }>();
 
+  function pruneFailureBuckets(now: number): void {
+    if (failures.size < 256) return;
+    for (const [key, entry] of failures) {
+      if (entry.resetAt <= now) failures.delete(key);
+    }
+    while (failures.size >= MAX_FAILURE_BUCKETS) {
+      const oldestKey = failures.keys().next().value;
+      if (oldestKey === undefined) break;
+      failures.delete(oldestKey);
+    }
+  }
+
+  function incrementBucket(key: string, now: number): void {
+    pruneFailureBuckets(now);
+    const current = failures.get(key);
+    if (!current || current.resetAt <= now) {
+      failures.set(key, { count: 1, resetAt: now + PAIR_WINDOW_MS });
+    } else {
+      current.count += 1;
+    }
+  }
+
   let seedPromise: Promise<void> | null = null;
   function ensurePairingCodeSeeded(): Promise<void> {
     if (!pairingHash) return Promise.resolve();
@@ -323,6 +399,10 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
         sessionHash: null,
         testBypass: true,
       };
+      if (isOwnerOnlyPath(pathname) && auth.userId !== ownerUserId(env)) {
+        reply.code(403).send({ error: 'OWNER_REQUIRED', message: '仅管理员可访问此接口。' });
+        return;
+      }
       (req as AuthRequest).inkprepAuth = auth;
       runAsUser(auth.userId, () => done());
       return;
@@ -356,6 +436,10 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
           return;
         }
         const auth = resolved.auth;
+        if (isOwnerOnlyPath(pathname) && auth.userId !== ownerUserId(env)) {
+          reply.code(403).send({ error: 'OWNER_REQUIRED', message: '仅管理员可访问此接口。' });
+          return;
+        }
         (req as AuthRequest).inkprepAuth = auth;
         runAsUser(auth.userId, () => done());
       })
@@ -366,12 +450,14 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
   app.get('/api/auth/status', async (req) => {
     const configured = await hasActivePairingCode();
     if (isTestBypass(db, env)) {
+      const uid = testUserId(env);
       return {
         mode: 'test_bypass' as const,
         authenticated: true,
         pairingRequired: false,
         pairingConfigured: configured,
-        userId: testUserId(env),
+        userId: uid,
+        isOwner: uid === ownerUserId(env),
       };
     }
 
@@ -400,6 +486,7 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
           pairingConfigured: configured,
           authType: account?.username ? ('account' as const) : ('pairing' as const),
           userId: auth.userId,
+          isOwner: auth.userId === ownerUserId(env),
           username: account?.username ?? null,
           email: account?.email ?? null,
           displayName: account?.display_name ?? null,
@@ -440,14 +527,7 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
         message: '配对尝试过多，请稍后再试。',
       });
     }
-    const recordFailure = () => {
-      const current = failures.get(ipKey);
-      if (!current || current.resetAt <= now) {
-        failures.set(ipKey, { count: 1, resetAt: now + PAIR_WINDOW_MS });
-      } else {
-        current.count += 1;
-      }
-    };
+    const recordFailure = () => incrementBucket(ipKey, now);
 
     const submittedHash = hashToken(parsed.data.code);
     if (submittedHash !== pairingHash) {
@@ -545,6 +625,7 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
     if (bucket && bucket.resetAt > now && bucket.count >= PAIR_MAX_FAILURES) {
       return reply.code(429).send({ error: 'TOO_MANY_AUTH_ATTEMPTS', message: '操作过于频繁，请稍后再试。' });
     }
+    incrementBucket(ipKey, now);
 
     const username = parsed.data.username;
     const usernameLower = username.toLowerCase();
@@ -560,7 +641,7 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
     const token = crypto.randomBytes(32).toString('base64url');
     const sessionHash = hashToken(token);
     const expiresAt = new Date(now + sessionTtlDays * 86_400_000).toISOString();
-    const passwordHash = hashPassword(parsed.data.password);
+    const passwordHash = await hashPassword(parsed.data.password);
     const userAgent =
       typeof req.headers['user-agent'] === 'string' ? req.headers['user-agent'].slice(0, 300) : null;
 
@@ -619,9 +700,6 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
     } catch (err) {
       const e = err as Error & { code?: string; statusCode?: number };
       if (e.statusCode === 409 || e.code === '23505') {
-        const current = failures.get(ipKey);
-        if (!current || current.resetAt <= now) failures.set(ipKey, { count: 1, resetAt: now + PAIR_WINDOW_MS });
-        else current.count += 1;
         return reply.code(409).send({
           error: e.code === 'EMAIL_TAKEN' ? 'EMAIL_TAKEN' : 'USERNAME_TAKEN',
           message: e.message || '用户名或邮箱已被使用。',
@@ -659,11 +737,7 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
     if (bucket && bucket.resetAt > now && bucket.count >= PAIR_MAX_FAILURES) {
       return reply.code(429).send({ error: 'TOO_MANY_AUTH_ATTEMPTS', message: '登录尝试过多，请稍后再试。' });
     }
-    const recordFailure = () => {
-      const current = failures.get(ipKey);
-      if (!current || current.resetAt <= now) failures.set(ipKey, { count: 1, resetAt: now + PAIR_WINDOW_MS });
-      else current.count += 1;
-    };
+    const recordFailure = () => incrementBucket(ipKey, now);
 
     const normalized = parsed.data.identifier.toLowerCase();
     const account = await db.queryOne<{
@@ -680,7 +754,10 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
         LIMIT 1`,
       [normalized],
     );
-    if (!account || !verifyPassword(parsed.data.password, account.password_hash)) {
+    const passwordOk = account
+      ? await verifyPassword(parsed.data.password, account.password_hash)
+      : await verifyPassword(parsed.data.password, DUMMY_PASSWORD_HASH).then(() => false);
+    if (!account || !passwordOk) {
       recordFailure();
       return reply.code(401).send({
         error: 'INVALID_CREDENTIALS',
@@ -739,6 +816,7 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
         `UPDATE user_sessions SET revoked_at = NOW() WHERE session_hash = $1 AND revoked_at IS NULL`,
         [auth.sessionHash],
       );
+      notifySessionRevoked(auth.sessionHash);
     }
     clearSessionCookie(req, reply, env);
     return reply.code(200).send({ ok: true });
@@ -786,9 +864,10 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
         [deviceId, userId],
       );
       if (!device) return null;
-      const sessions = await tx.execute(
+      const revokedRows = await tx.query<{ session_hash: string }>(
         `UPDATE user_sessions SET revoked_at = NOW()
-          WHERE device_id = $1 AND revoked_at IS NULL`,
+          WHERE device_id = $1 AND revoked_at IS NULL
+          RETURNING session_hash`,
         [deviceId],
       );
       await tx.execute(
@@ -796,9 +875,13 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
           WHERE device_id = $1 AND user_id = $2`,
         [deviceId, userId],
       );
-      return { revokedSessions: sessions.rowCount };
+      return {
+        revokedSessions: revokedRows.length,
+        revokedHashes: revokedRows.map((row) => row.session_hash),
+      };
     });
     if (!result) return reply.code(404).send({ error: 'DEVICE_NOT_FOUND' });
+    for (const hash of result.revokedHashes) notifySessionRevoked(hash);
     if (auth?.deviceId === deviceId) clearSessionCookie(req, reply, env);
     return reply.code(200).send({
       ok: true,

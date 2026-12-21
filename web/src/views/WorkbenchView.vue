@@ -152,7 +152,6 @@ async function runValidate() {
       <div class="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 class="page-title">2025 转录工作台</h1>
-          <p class="page-note">四级 6 套试卷的音频登记、分段与校对状态。</p>
         </div>
         <div v-if="summary" class="flex flex-wrap gap-2 text-xs">
           <span class="rounded-lg bg-stone-100 px-3 py-1.5 font-semibold text-stone-800">

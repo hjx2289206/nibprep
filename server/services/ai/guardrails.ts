@@ -48,6 +48,10 @@ export function assertAiAllowedInMode(mode: 'practice' | 'exam'): void {
   }
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
 /**
  * Heuristic detector for unauthorized full-sentence Chinese translations in paragraph_match (R01 / A05).
  */
@@ -92,9 +96,28 @@ export function validateTutorOutput(
     }
   }
 
-  if (!ctx.isAnswerUnlocked) {
-    const leakPattern = new RegExp(`(正确答案|答案是|应选|选)\\s*[:：]?\\s*${ctx.groundTruthAnswer}\\b`, 'i');
-    if (leakPattern.test(payload.explanation)) {
+  if (!ctx.isAnswerUnlocked && ctx.groundTruthAnswer.trim().length > 0) {
+    const escapedAnswer = escapeRegExp(ctx.groundTruthAnswer.trim());
+    const leakText = [
+      payload.explanation,
+      payload.minimalContrast ?? '',
+      payload.strategy ?? '',
+      payload.checkQuestion ?? '',
+      payload.diagnosis?.question ?? '',
+    ].join('\n');
+    const zhDirectAnswer = new RegExp(
+      `(?:正确答案|标准答案|答案)(?:是|为|\\s*[:：=])\\s*${escapedAnswer}(?![A-Za-z0-9_])`,
+      'i',
+    );
+    const zhDirectChoice = new RegExp(
+      `(?:应选|应该选|本题选|此题选|(?<![为什么为何怎么不要别没未不是你您若])选)\\s*[:：]?\\s*${escapedAnswer}(?![A-Za-z0-9_])`,
+      'i',
+    );
+    const enDirectLeak = new RegExp(
+      `\\b(?:(?:the\\s+)?(?:correct\\s+)?answer\\s*(?:is\\b|[:=])|(?:should\\s+)?(?:choose|select)\\b)\\s*["'\`]?${escapedAnswer}["'\`]?(?![A-Za-z0-9_])`,
+      'i',
+    );
+    if (zhDirectAnswer.test(leakText) || zhDirectChoice.test(leakText) || enDirectLeak.test(leakText)) {
       violations.push('premature_answer_leak');
     }
   }

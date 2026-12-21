@@ -2,7 +2,7 @@
 import { computed, ref, watch } from 'vue';
 import { ChevronLeft, ChevronRight, ExternalLink, Sparkles } from 'lucide-vue-next';
 import type { AiSemanticAnchor, AiTeachingOverlay, AiTeachingScene } from '../../api/ai';
-import { PAGE_ACTION_LABELS, type PageActionId } from '@shared/ai/pageActions';
+import { PAGE_ACTION_LABELS, type PageActionId } from '@shared/ai/pageActionConstants';
 import InkUiRenderer from './InkUiRenderer.vue';
 import { legacyCardDocument } from './legacyCard';
 

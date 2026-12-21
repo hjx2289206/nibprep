@@ -374,7 +374,6 @@ onUnmounted(() => {
           </button>
           <div>
             <h1 class="ws-list-title">学习工作区</h1>
-            <p class="ws-list-subtitle">保存可复用练习与讲解布局；恢复历史版本不会清除作答记录。</p>
           </div>
         </div>
         <div class="ws-list-actions">

@@ -2,7 +2,7 @@ import type { DbClient } from '../../db/database.js';
 import {
   mimeForAudioFile,
   officialAudio,
-  trackHash,
+  trackHashAsync,
 } from '../officialAudio.js';
 import { loadAssetStoreConfig } from './config.js';
 import { findOfficialAssetForPaper, type MediaAssetRecord } from './mediaAssets.js';
@@ -66,7 +66,7 @@ export async function resolveOfficialAudioTrack(
   if (!/^[A-Za-z0-9_-]+$/.test(paperId)) return null;
   const env = options.env ?? process.env;
   const local = officialAudio(paperId, env);
-  const localHash = local ? trackHash(local) : null;
+  const localHash = local ? await trackHashAsync(local) : null;
 
   let asset: MediaAssetRecord | null = null;
   let expectedHash: string | undefined;

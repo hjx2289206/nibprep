@@ -23,7 +23,7 @@ type AuthTab = 'login' | 'register' | 'pair';
 const route = useRoute();
 const router = useRouter();
 const { status, loading, refreshAuthStatus } = useAuthStatus();
-const { detectedPlatform, mediaSnapshot, syncViewport } = useDeviceLayout();
+const { detectedPlatform, syncViewport } = useDeviceLayout();
 
 function resolveInitialTab(): AuthTab {
   if (route.path === '/register' || route.query.tab === 'register') return 'register';
@@ -233,7 +233,6 @@ onMounted(async () => {
     <header class="pair-topbar">
       <div class="pair-brand">
         <span class="pair-brand-mark">InkPrep</span>
-        <span class="pair-brand-sub">2025 大学英语四级 · 纸面备考与 AI 教学</span>
       </div>
       <ThemeToggle compact />
     </header>
@@ -258,9 +257,6 @@ onMounted(async () => {
             </p>
           </div>
         </div>
-        <p class="pair-note">
-          当前设备已与你的学习空间绑定，词书进度、错题本、手写笔迹与 AI 学习画像均按账号严格隔离保存。
-        </p>
         <div class="pair-actions">
           <RouterLink to="/" class="pair-btn pair-btn--solid">
             <ArrowLeft class="pair-btn-icon" aria-hidden="true" /> 进入 InkPrep
@@ -315,10 +311,7 @@ onMounted(async () => {
           <Laptop v-else class="detected-device-icon" aria-hidden="true" />
           <div class="detected-device-body">
             <span class="detected-device-title">
-              媒体查询自动识别：<strong>{{ platformDisplayName(detectedPlatform) }}</strong>
-            </span>
-            <span class="detected-device-meta">
-              {{ mediaSnapshot.matchedQuery }} · 自动匹配对应交互布局
+              当前设备：<strong>{{ platformDisplayName(detectedPlatform) }}</strong>
             </span>
           </div>
         </div>
@@ -329,7 +322,6 @@ onMounted(async () => {
             <LogIn class="pair-status-icon" aria-hidden="true" />
             <div>
               <h1>登录 InkPrep</h1>
-              <p class="pair-subtitle">使用已注册的用户名或邮箱登录，同步你的四级真题、单词记忆进度与 AI 画像。</p>
             </div>
           </div>
 
@@ -398,7 +390,6 @@ onMounted(async () => {
             <UserPlus class="pair-status-icon" aria-hidden="true" />
             <div>
               <h1>创建新学习账号</h1>
-              <p class="pair-subtitle">注册后自动开启专属四级词书记忆计划、错题本与 AI 教学空间，支持多端登录。</p>
             </div>
           </div>
 
@@ -502,7 +493,6 @@ onMounted(async () => {
             <KeyRound class="pair-status-icon" aria-hidden="true" />
             <div>
               <h1>一次性配对码登录</h1>
-              <p class="pair-subtitle">家庭或自托管环境可使用管理员提供的一次性配对码直接绑定本机学习空间。</p>
             </div>
           </div>
 
@@ -557,10 +547,6 @@ onMounted(async () => {
             </button>
           </form>
         </template>
-
-        <p class="pair-privacy-note">
-          密码使用高强度加盐 Scrypt 哈希存储，会话采用 HttpOnly Cookie；设备类型由浏览器 CSS 媒体查询实时自动识别，无需手动切换。
-        </p>
       </section>
     </main>
   </div>

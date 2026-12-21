@@ -83,11 +83,21 @@ function createRootState(options: {
   migrate: boolean;
 }): RootState {
   const searchPath = searchPathForNamespace(options.namespace);
+  const envPoolMax = Number(process.env.PG_POOL_MAX);
+  const poolMax = options.isTest
+    ? 4
+    : Number.isInteger(envPoolMax) && envPoolMax >= 2 && envPoolMax <= 100
+      ? envPoolMax
+      : 10;
+  const envStmtTimeout = Number(process.env.PG_STATEMENT_TIMEOUT_MS);
+  const stmtTimeout =
+    Number.isInteger(envStmtTimeout) && envStmtTimeout >= 1_000 ? envStmtTimeout : undefined;
   const pool = new Pool({
     connectionString: options.url,
-    max: options.isTest ? 4 : 10,
+    max: poolMax,
     idleTimeoutMillis: 30_000,
     connectionTimeoutMillis: 5_000,
+    ...(stmtTimeout ? { statement_timeout: stmtTimeout } : {}),
     options: `-c search_path=${searchPath}`,
   });
   pool.on('error', (err) => {
@@ -116,7 +126,7 @@ function createRootState(options: {
 
 function ensureRootReady(state: RootState): Promise<void> {
   if (state.initPromise) return state.initPromise;
-  state.initPromise = (async () => {
+  const pending = (async () => {
     if (state.migrate) {
       await ensureNamespaces(state.pool, state.namespace);
       await migrateDatabase(state.pool, state.namespace);
@@ -130,8 +140,12 @@ function ensureRootReady(state: RootState): Promise<void> {
         state.pool.query(sql, params as unknown[]),
       );
     }
-  })();
-  return state.initPromise;
+  })().catch((err) => {
+    if (state.initPromise === pending) state.initPromise = null;
+    throw err;
+  });
+  state.initPromise = pending;
+  return pending;
 }
 
 function makeClient(state: ClientState): DbClient {

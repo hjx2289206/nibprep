@@ -51,11 +51,11 @@ const search = new URLSearchParams(location.search);
 const showDemo = import.meta.env.DEV && ['demo', 'debug', 'reserved'].some((key) => search.has(key));
 
 const SECTION_ENTRIES = [
-  { to: '/practice', title: '仔细阅读', meta: '连续滚动真卷 · 46–55 题', icon: BookOpen },
-  { to: '/matching', title: '段落匹配', meta: '段落号划除 + 底部单题栏', icon: Compass },
-  { to: '/slots', title: '选词填空', meta: 'A–O 词库 + 正文直接点填', icon: PenLine },
-  { to: '/listening', title: '真题听力', meta: '真实原轨 · 逐篇播放与精听', icon: Headphones },
-  { to: '/writing', title: '写作与翻译', meta: '固定行距横线稿纸', icon: PenLine },
+  { to: '/practice', title: '仔细阅读', meta: '46–55 题', icon: BookOpen },
+  { to: '/matching', title: '段落匹配', meta: '36–45 题', icon: Compass },
+  { to: '/slots', title: '选词填空', meta: '26–35 题', icon: PenLine },
+  { to: '/listening', title: '真题听力', meta: '1–25 题', icon: Headphones },
+  { to: '/writing', title: '写作与翻译', meta: '作文 / 翻译', icon: PenLine },
 ];
 
 const paperList = computed(() => papers.value as unknown as CatalogPaper[]);
@@ -96,7 +96,7 @@ const bookletEntries = computed<BookletEntry[]>(() => {
       key: 'writing',
       part: 'Part I · IV',
       title: '写作与翻译',
-      meta: '横线稿纸 · 作文 / 汉译英',
+      meta: '',
       to: { path: '/writing', query: { paperId: paper.paperId } },
     },
   ];
@@ -108,7 +108,7 @@ const bookletEntries = computed<BookletEntry[]>(() => {
         key: `listen-${section.id}`,
         part: 'Part II',
         title: `听力理解 · ${section.title}`,
-        meta: ready ? '真实原轨 · 逐篇练习' : '暂未开放',
+        meta: ready ? '' : '暂未开放',
         to: ready
           ? { path: '/listening', query: { fixture: `${paper.paperId}|section:${section.id}` } }
           : undefined,
@@ -120,13 +120,13 @@ const bookletEntries = computed<BookletEntry[]>(() => {
       key: 'listen',
       part: 'Part II',
       title: '听力理解',
-      meta: segment ? '真实原轨 · 逐篇练习' : '暂未开放',
+      meta: segment ? '' : '暂未开放',
       to: segment
         ? { path: '/listening', query: { fixture: `${paper.paperId}|${segment.segmentId}` } }
         : undefined,
     });
   } else {
-    entries.push({ key: 'listen', part: 'Part II', title: '听力理解', meta: '暂无可用原轨' });
+    entries.push({ key: 'listen', part: 'Part II', title: '听力理解', meta: '暂无音频' });
   }
 
   if (paper.wordBank) {
@@ -134,7 +134,7 @@ const bookletEntries = computed<BookletEntry[]>(() => {
       key: 'slots',
       part: 'Part III · Section A',
       title: '选词填空',
-      meta: 'A–O 词库 · 正文直接点填',
+      meta: '',
       to: { path: '/slots', query: { paperId: paper.paperId } },
     });
   }
@@ -146,7 +146,7 @@ const bookletEntries = computed<BookletEntry[]>(() => {
         key: `match-${material.materialId}`,
         part: 'Part III · Section B',
         title: `段落匹配 · ${studyTitle(material.title)}`,
-        meta: material.publishable ? '全段 + 题目 · 标号划除' : '暂未开放',
+        meta: material.publishable ? '' : '暂未开放',
         to: material.publishable
           ? { path: '/matching', query: { fixture: `${paper.paperId}|${material.materialId}` } }
           : undefined,
@@ -163,7 +163,7 @@ const bookletEntries = computed<BookletEntry[]>(() => {
         key: `read-${material.materialId}`,
         part: 'Part III · Section C',
         title: `仔细阅读 · ${studyTitle(material.title)}`,
-        meta: material.publishable ? '连续滚动真卷 · 不强制分页' : '暂未开放',
+        meta: material.publishable ? '' : '暂未开放',
         to: material.publishable
           ? { path: '/practice', query: { fixture: `${paper.paperId}|${material.materialId}` } }
           : undefined,
@@ -227,7 +227,7 @@ function openDemo(path: string) {
           </p>
         </template>
         <p v-else class="home-continuation-meta" data-home-continuation-paused>
-          学习记录已暂停；可在设置里随时恢复或清空。
+          记录已暂停
         </p>
       </div>
       <div class="home-continuation-actions">
@@ -286,12 +286,12 @@ function openDemo(path: string) {
           <RouterLink v-if="entry.to" :to="entry.to" class="home-booklet-row" :data-booklet-entry="entry.key">
             <span class="home-booklet-part">{{ entry.part }}</span>
             <span class="home-booklet-name">{{ entry.title }}</span>
-            <span class="home-booklet-meta">{{ entry.meta }}</span>
+            <span v-if="entry.meta" class="home-booklet-meta">{{ entry.meta }}</span>
           </RouterLink>
           <div v-else class="home-booklet-row is-disabled" :data-booklet-entry="entry.key">
             <span class="home-booklet-part">{{ entry.part }}</span>
             <span class="home-booklet-name">{{ entry.title }}</span>
-            <span class="home-booklet-meta">{{ entry.meta }}</span>
+            <span v-if="entry.meta" class="home-booklet-meta">{{ entry.meta }}</span>
           </div>
         </li>
       </ul>
@@ -344,8 +344,8 @@ function openDemo(path: string) {
               @click="openPaper(paper.paperId)"
             >
               <span class="home-book-name">{{ paperShortName(paper.label) }}</span>
-              <span class="home-book-meta">{{ paperExamReady(paper) ? '可整卷模考' : '仅单项练' }}</span>
-              <span class="home-book-arrow" aria-hidden="true">进入试卷册 →</span>
+              <span class="home-book-meta">{{ paperExamReady(paper) ? '可模考' : '单项练' }}</span>
+              <span class="home-book-arrow" aria-hidden="true">→</span>
             </button>
           </div>
         </section>

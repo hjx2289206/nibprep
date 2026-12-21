@@ -319,9 +319,6 @@ onMounted(async () => {
     <header class="ai-profile-top panel">
       <div>
         <h1 class="ai-profile-title">学习档案与 AI 记忆</h1>
-        <p class="ai-profile-subtitle">
-          只来自你的真实作答与复习记录，不合成黑盒总分；AI 推测可随时纠正、归档、驳回或删除。
-        </p>
       </div>
       <div class="ai-profile-top-actions">
         <ThemeToggle surface="paper" />
@@ -376,8 +373,8 @@ onMounted(async () => {
               <span class="ai-aid-value">{{ item.count }} · {{ percentage(item.ratio) }}</span>
             </li>
           </ul>
-          <p class="ai-dim-note">
-            存疑作答 {{ aid.unsure.count }}/{{ aid.unsure.total }}（{{ percentage(aid.unsure.ratio) }}）。这里只如实展示辅助使用情况。
+          <p class="ai-dim-meta">
+            存疑 {{ aid.unsure.count }}/{{ aid.unsure.total }}（{{ percentage(aid.unsure.ratio) }}）
           </p>
         </article>
 
@@ -397,7 +394,6 @@ onMounted(async () => {
           <p class="ai-dim-meta">
             记忆情况：从未忘 {{ retention.lapseDistribution.zero }} · 忘过 1 次 {{ retention.lapseDistribution.one }} · 忘过 2 次以上 {{ retention.lapseDistribution.twoPlus }}
           </p>
-          <p class="ai-dim-note">背词与阅读分开统计，不相互抬高。</p>
         </article>
 
         <article class="panel ai-dim-card" data-profile-dim="cross-material-transfer">
@@ -421,7 +417,6 @@ onMounted(async () => {
               </span>
             </li>
           </ul>
-          <p class="ai-dim-note">同一篇里的多道题只算一次依据，共用听力段只计一次。</p>
         </article>
       </section>
 
@@ -436,9 +431,10 @@ onMounted(async () => {
               <Clock class="ai-profile-icon" aria-hidden="true" />
               最近学习记录与隐私
             </h2>
-            <p class="ai-memory-subtitle">
-              仅记录语义 ID 与聚合摘要（选项、有效思考秒数、回听次数等），不采集手写笔迹、截图或原文。可暂停记录，或清空学习行为分析记录（不会删除作答、判分与训练进度）。
-            </p>
+            <details class="ai-dim-note">
+              <summary>记录范围说明</summary>
+              仅记录语义 ID 与聚合摘要（选项、有效思考秒数、回听次数等），不采集手写笔迹、截图或原文；清空分析记录不会删除作答与训练进度。
+            </details>
           </div>
           <div class="ai-memory-head-actions">
             <button

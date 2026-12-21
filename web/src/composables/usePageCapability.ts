@@ -2,7 +2,7 @@ import {
   PAGE_ACTIONS,
   PAGE_ACTION_IDS,
   type PageActionId,
-} from '@shared/ai/pageActions';
+} from '@shared/ai/pageActionConstants';
 import type { AiClientActionOutcome, AiClientActionPayload } from './useAiRuntime';
 import type { AiTeachingScene, AiTeachingSceneStep } from '../api/ai';
 

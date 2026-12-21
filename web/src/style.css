@@ -1582,3 +1582,28 @@ html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer) :is(.
   border-radius: 2px;
   background-color: color-mix(in srgb, var(--ui-surface) 92%, transparent);
 }
+
+/* Practice focus mode (Shift+F): hide secondary chrome, keep paper & answer area dominant */
+.is-practice-focused .app-nav-shell {
+  display: none !important;
+}
+
+.practice-focus-exit {
+  position: fixed;
+  top: 0.65rem;
+  right: 0.75rem;
+  z-index: 60;
+  padding: 0.3rem 0.68rem;
+  border-radius: 999px;
+  border: 1px solid var(--ui-border-soft);
+  background: color-mix(in srgb, var(--ui-surface) 92%, transparent);
+  color: var(--ui-ink);
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+}
+
+.practice-focus-exit:hover {
+  border-color: var(--ui-ink);
+}

@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdtemp, open, rm } from 'node:fs/promises';
+import { mkdtemp, open, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import type { DbClient } from '../db/database.js';
@@ -8,7 +9,7 @@ import { Readable } from 'node:stream';
 import { promisify } from 'node:util';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
-import { officialAudio, trackHash } from './officialAudio.js';
+import { officialAudio, trackHashAsync } from './officialAudio.js';
 import { getOfficialPaperCatalog } from './officialPaperLoader.js';
 import { sendAssetStream, type AssetStreamSource } from './assets/http.js';
 import { resolveOfficialAudioTrack } from './assets/officialAudioResolver.js';
@@ -81,12 +82,55 @@ export function registerAudioClips(
 ) {
   const runtime = createAssetRuntime(env);
   const decoded = new Map<string, Promise<DecodedTrack>>();
+  const decodedMeta = new Map<
+    string,
+    { file: string; totalBytes: number; lastAccessMs: number; activeReaders: number }
+  >();
+  const rawMaxCacheBytes = Number(env.INKPREP_AUDIO_CLIP_CACHE_MAX_BYTES);
+  // Keep decoded PCM cache safely under production's 128 MiB /tmp tmpfs cap.
+  const maxCacheBytes =
+    Number.isFinite(rawMaxCacheBytes) && rawMaxCacheBytes >= 16 * 1024 * 1024
+      ? Math.trunc(rawMaxCacheBytes)
+      : 96 * 1024 * 1024;
   let directory: Promise<string> | undefined;
+  let decodeChain: Promise<unknown> = Promise.resolve();
+
+  function runSerializedDecode<T>(fn: () => Promise<T>): Promise<T> {
+    const task = decodeChain.then(fn, fn);
+    decodeChain = task.then(
+      () => undefined,
+      () => undefined,
+    );
+    return task;
+  }
+
+  async function evictCacheIfNeeded(keepHash?: string, reserveBytes = 0): Promise<void> {
+    let total = reserveBytes;
+    for (const entry of decodedMeta.values()) total += entry.totalBytes;
+    if (total <= maxCacheBytes) return;
+    const candidates = [...decodedMeta.entries()]
+      .filter(([key, entry]) => key !== keepHash && entry.activeReaders === 0)
+      .sort((a, b) => a[1].lastAccessMs - b[1].lastAccessMs);
+    for (const [key, entry] of candidates) {
+      if (total <= maxCacheBytes) break;
+      try {
+        await rm(entry.file, { force: true });
+        decoded.delete(key);
+        decodedMeta.delete(key);
+        total -= entry.totalBytes;
+      } catch {
+        // Keep metadata accounting accurate if unlink fails.
+      }
+    }
+  }
+
   app.addHook('onClose', async () => {
     if (directory) {
       await Promise.allSettled(decoded.values());
       await rm(await directory, { recursive: true, force: true });
     }
+    decoded.clear();
+    decodedMeta.clear();
     await runtime.store?.close?.();
   });
 
@@ -143,24 +187,69 @@ export function registerAudioClips(
     }
     const first = Math.round(parts[0].startMs * sampleRate / 1000) * 2;
     const last = Math.round(parts[parts.length - 1].endMs * sampleRate / 1000) * 2;
-    const hash = trackHash(track);
+    const maxEndMs = paper.listeningSegments.reduce((acc, s) => Math.max(acc, s.endMs), 0);
+    const estimatedBytes =
+      maxEndMs > 0 ? Math.ceil((maxEndMs * sampleRate) / 1000) * 2 + 4096 : 64 * 1024 * 1024;
+    const hash = await trackHashAsync(track);
     let pending = decoded.get(hash);
     if (!pending) {
+      // Register Promise synchronously before any await so concurrent requests for the
+      // same track coalesce into a single serialized decode with atomic temp-file rename.
       directory ??= mkdtemp(path.join(tmpdir(), 'inkprep-audio-'));
-      pending = directory.then(dir => decodeTrack(track.file, path.join(dir, `${hash}.wav`)));
+      const dirPromise = directory;
+      pending = runSerializedDecode(async () => {
+        const dir = await dirPromise;
+        await evictCacheIfNeeded(hash, estimatedBytes);
+        const tmpFile = path.join(dir, `${hash}.${randomUUID()}.tmp.wav`);
+        const finalFile = path.join(dir, `${hash}.wav`);
+        try {
+          const rawDecoded = await decodeTrack(track.file, tmpFile);
+          await rename(tmpFile, finalFile);
+          const result: DecodedTrack = { ...rawDecoded, file: finalFile };
+          decodedMeta.set(hash, {
+            file: result.file,
+            totalBytes: result.offset + result.bytes,
+            lastAccessMs: Date.now(),
+            activeReaders: 0,
+          });
+          await evictCacheIfNeeded(hash);
+          return result;
+        } catch (err) {
+          await rm(tmpFile, { force: true }).catch(() => undefined);
+          throw err;
+        }
+      });
       decoded.set(hash, pending);
     }
-    let pcm;
+    let pcm: DecodedTrack;
     try {
       pcm = await pending;
     } catch (err) {
       if (decoded.get(hash) === pending) decoded.delete(hash);
+      decodedMeta.delete(hash);
       req.log.error(err);
       return reply.code(503).send({ error: 'AUDIO_DECODE_FAILED', message: '原音解码失败' });
     }
-    if (last > pcm.bytes + 2 * Math.ceil(sampleRate / 1000)) return reply.code(422).send({ error: 'CLIP_OUT_OF_BOUNDS' });
+    const meta = decodedMeta.get(hash);
+    if (meta) {
+      meta.lastAccessMs = Date.now();
+      meta.activeReaders += 1;
+    }
+    let released = false;
+    const releaseReader = () => {
+      if (released) return;
+      released = true;
+      if (meta && meta.activeReaders > 0) meta.activeReaders -= 1;
+    };
+    if (last > pcm.bytes + 2 * Math.ceil(sampleRate / 1000)) {
+      releaseReader();
+      return reply.code(422).send({ error: 'CLIP_OUT_OF_BOUNDS' });
+    }
     const bytes = Math.min(last, pcm.bytes) - first;
-    if (bytes <= 0) return reply.code(422).send({ error: 'CLIP_OUT_OF_BOUNDS' });
+    if (bytes <= 0) {
+      releaseReader();
+      return reply.code(422).send({ error: 'CLIP_OUT_OF_BOUNDS' });
+    }
     const size = 44 + bytes;
     let start = 0, end = size - 1;
     reply.header('Accept-Ranges', 'bytes').header('Cache-Control', 'private, no-cache');
@@ -174,15 +263,23 @@ export function registerAudioClips(
       } else {
         start = size;
       }
-      if (start > end) return reply.code(416).header('Content-Range', `bytes */${size}`).send();
+      if (start > end) {
+        releaseReader();
+        return reply.code(416).header('Content-Range', `bytes */${size}`).send();
+      }
       reply.code(206).header('Content-Range', `bytes ${start}-${end}/${size}`);
     }
+    reply.raw.once('close', releaseReader);
     const { file, offset } = pcm;
     async function* clip() {
-      if (start < 44) yield wavHeader(bytes).subarray(start, end + 1);
-      if (end >= 44) yield* createReadStream(file, {
-        start: offset + first + Math.max(0, start - 44), end: offset + first + end - 44,
-      });
+      try {
+        if (start < 44) yield wavHeader(bytes).subarray(start, end + 1);
+        if (end >= 44) yield* createReadStream(file, {
+          start: offset + first + Math.max(0, start - 44), end: offset + first + end - 44,
+        });
+      } finally {
+        releaseReader();
+      }
     }
     return reply.type('audio/wav').header('Content-Length', end - start + 1).send(Readable.from(clip(), { objectMode: false }));
   });

@@ -41,8 +41,8 @@ describe('coaching personal guidance versions', () => {
   });
 
   afterEach(async () => {
-    await app.close();
-    await db.close();
+    await app?.close();
+    await db?.close();
   });
 
   it('hides content when locked, saves personal versions, supports feedback/rollback and feeds reading hints', async () => {

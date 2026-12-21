@@ -1843,20 +1843,8 @@ export function sanitizeUiDocument(raw: unknown, options?: Parameters<typeof ins
 
 // ---------- Doc helpers & legacy card compatibility mapping ----------
 
-export function collectUiNodes(doc: InkUiDocument | null | undefined): UiNode[] {
-  if (!doc?.root) return [];
-  const out: UiNode[] = [];
-  const walk = (node: UiNode): void => {
-    out.push(node);
-    for (const child of node.children ?? []) walk(child);
-  };
-  walk(doc.root);
-  return out;
-}
-
-export function findUiNode(doc: InkUiDocument | null | undefined, nodeId: string): UiNode | null {
-  return collectUiNodes(doc).find((node) => node.id === nodeId) ?? null;
-}
+import { collectUiNodes, findUiNode } from './uiTree.js';
+export { collectUiNodes, findUiNode };
 
 export function collectUiNodeIds(doc: InkUiDocument | null | undefined): string[] {
   return collectUiNodes(doc).map((node) => node.id);

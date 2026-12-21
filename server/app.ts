@@ -172,7 +172,22 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     }
   }
 
-  const app = Fastify({ logger: false });
+  const trustProxyRaw = env.INKPREP_TRUST_PROXY?.trim();
+  // Never blindly enable `trustProxy: true` (which trusts spoofed X-Forwarded-For hops);
+  // default '1'/'true' shorthand to 'loopback' (local Nginx only) or explicit CIDR/IP list.
+  const trustProxy: boolean | string | string[] =
+    trustProxyRaw === '1' || trustProxyRaw === 'true'
+      ? 'loopback'
+      : trustProxyRaw && trustProxyRaw !== '0' && trustProxyRaw !== 'false'
+        ? trustProxyRaw.includes(',')
+          ? trustProxyRaw.split(',').map((s) => s.trim()).filter(Boolean)
+          : trustProxyRaw
+        : false;
+  const logLevel = env.INKPREP_LOG_LEVEL?.trim();
+  const app = Fastify({
+    logger: logLevel ? { level: logLevel } : false,
+    trustProxy,
+  });
   registerAuth(app, db, env);
   registerTutor(app, db, env);
   registerLearningRoutes(app, db);
@@ -1414,12 +1429,17 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     return { skills: await listSkillSnapshots(db, currentUserId(), q.exam) };
   });
 
-  app.post('/api/learning/plans', async (req) => {
-    const body = (req.body ?? {}) as { exam?: string; budgetMinutes?: number };
+  app.post('/api/learning/plans', async (req, reply) => {
+    const schema = z.object({
+      exam: z.enum(['CET4', 'CET6', 'NETEM1', 'NETEM2']).default('CET4'),
+      budgetMinutes: z.coerce.number().int().min(5).max(240).default(20),
+    });
+    const parsed = schema.safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_BODY', details: parsed.error.issues });
     const plan = await generateStudyPlan({
       db,
-      exam: body.exam ?? 'CET4',
-      budgetMinutes: body.budgetMinutes ?? 20,
+      exam: parsed.data.exam,
+      budgetMinutes: parsed.data.budgetMinutes,
       env,
     });
     return { plan };

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { DbClient } from '../db/database.js';
-import { officialAudio, recordedAudio } from './officialAudio.js';
+import { officialAudio, recordedAudioAsync } from './officialAudio.js';
 import type { ListeningPracticeTier } from '../../shared/runtimeContent.js';
 
 export async function getWorkbenchSummary(db: DbClient, exam: string | null = null) {
@@ -681,7 +681,7 @@ export async function inspectPaper(db: DbClient, paperId: string,
 
   // An individual checked segment needs a recording, not a confirmed exam stop time.
   const isListeningExam = paper.exam === 'CET4' || paper.exam === 'CET6';
-  const audio = isListeningExam ? recordedAudio(paperId, paper.full_audio_json) : null;
+  const audio = isListeningExam ? await recordedAudioAsync(paperId, paper.full_audio_json) : null;
   const localTrack = isListeningExam ? officialAudio(paperId) : null;
   const personalExamAudit = evaluatePersonalExamAudit(
     String(paper.exam),

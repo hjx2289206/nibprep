@@ -10,6 +10,7 @@ export interface AuthStatusResponse {
   pairingConfigured: boolean;
   authType?: 'account' | 'pairing';
   userId?: string;
+  isOwner?: boolean;
   username?: string | null;
   email?: string | null;
   displayName?: string | null;

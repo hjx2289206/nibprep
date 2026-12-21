@@ -146,6 +146,7 @@ const rateWordSchema = z
     hintUsed: z.boolean().optional(),
     mode: z.enum(['recall', 'spelling']).optional(),
     meaningZh: z.string().trim().max(200).optional(),
+    actionId: z.string().trim().min(1).max(160).optional(),
   })
   .strict();
 
@@ -421,6 +422,43 @@ function toIsoOrNull(v: Date | string | null | undefined): string | null {
   return Number.isFinite(ms) ? new Date(ms).toISOString() : v;
 }
 
+/**
+ * Single authoritative due-check shared by overview, daily session queue, and mobile today.
+ * - Excludes unlearned `new` rows consistently.
+ * - Respects `next_review_at` for all non-new rows (including `learning` after a short-term schedule).
+ */
+export function isVocabProgressDue(
+  p: { mastery_status: string; next_review_at: Date | string | null | undefined } | undefined,
+  nowMs: number = Date.now(),
+): boolean {
+  if (!p || p.mastery_status === 'new') return false;
+  if (!p.next_review_at) return p.mastery_status !== 'mastered';
+  const ms = Date.parse(toIsoOrNull(p.next_review_at) ?? '');
+  return Number.isFinite(ms) && ms <= nowMs;
+}
+
+export async function listDueVocabLemmas(
+  db: DbClient,
+  userId: string,
+  nowMs: number = Date.now(),
+): Promise<string[]> {
+  const rows = await db.query<{
+    lemma: string;
+    mastery_status: string;
+    next_review_at: Date | string | null;
+  }>(
+    `SELECT lemma, mastery_status, next_review_at
+       FROM vocab_word_progress
+      WHERE user_id = $1 AND mastery_status <> 'new'`,
+    [userId],
+  );
+  const out: string[] = [];
+  for (const row of rows) {
+    if (isVocabProgressDue(row, nowMs)) out.push(row.lemma.toLowerCase());
+  }
+  return out;
+}
+
 async function computeStreakDays(db: DbClient, userId: string, todayStr: string): Promise<number> {
   const logs = await db.query<{ study_date: string; new_count: number; review_count: number }>(
     `SELECT study_date, new_count, review_count
@@ -537,13 +575,7 @@ export async function getVocabStudyOverview(
     progressMap.set(r.lemma.toLowerCase(), r);
   }
 
-  function isDue(p: ProgressRow | undefined): boolean {
-    if (!p) return false;
-    if (p.mastery_status === 'learning') return true;
-    if (!p.next_review_at) return p.mastery_status !== 'mastered';
-    const ms = Date.parse(toIsoOrNull(p.next_review_at) ?? '');
-    return Number.isFinite(ms) && ms <= nowMs;
-  }
+  const isDue = (p: ProgressRow | undefined): boolean => isVocabProgressDue(p, nowMs);
 
   const books: WordbookSummaryView[] = listPublicWordbooks().map((book) => {
     let learnedWords = 0;
@@ -998,13 +1030,7 @@ export async function buildDailyStudySession(
   // 1) Collect due reviews (prioritize mistake-linked, paper words & lapsed words)
   const reviewBudget = Math.max(0, plan.dailyReviewLimit - overview.today.reviewDone);
   const dueProgress = progressRows
-    .filter((p) => {
-      if (p.mastery_status === 'new') return false;
-      if (p.mastery_status === 'learning') return true;
-      if (!p.next_review_at) return p.mastery_status !== 'mastered';
-      const ms = Date.parse(toIsoOrNull(p.next_review_at) ?? '');
-      return Number.isFinite(ms) && ms <= nowMs;
-    })
+    .filter((p) => isVocabProgressDue(p, nowMs))
     .sort((a, b) => {
       const aPaper = paperWords.has(a.lemma.toLowerCase()) ? 1 : 0;
       const bPaper = paperWords.has(b.lemma.toLowerCase()) ? 1 : 0;
@@ -1140,10 +1166,12 @@ export async function rateStudyWord(
   input: {
     lemma: string;
     bookId?: string;
+    vocabId?: string;
     rating: VocabStudyRating;
     hintUsed?: boolean;
     mode?: 'recall' | 'spelling';
     meaningZh?: string;
+    actionId?: string;
   },
 ): Promise<{
   lemma: string;
@@ -1166,39 +1194,92 @@ export async function rateStudyWord(
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
   const todayStr = localStudyDate(new Date(nowMs));
+  const idempotencyKey = input.actionId
+    ? `vocab_study_rate|${userId}|${lemma}|${input.actionId}`
+    : null;
 
-  const prev = await db.queryOne<ProgressRow>(
-    `SELECT lemma, book_id, vocab_id, stage, ease_factor, interval_days, repetitions,
-            lapse_count, review_count, mastery_status, last_rating,
-            first_learned_at, last_reviewed_at, next_review_at
-       FROM vocab_word_progress
-      WHERE user_id = $1 AND lemma = $2`,
-    [userId, lemma],
-  );
+  const txOutcome = await db.withTransaction(async (tx) => {
+    // Ensure a row exists before SELECT ... FOR UPDATE so concurrent first-time ratings
+    // serialize on the row lock instead of both observing NULL and double-counting new_count.
+    await tx.execute(
+      `INSERT INTO vocab_word_progress (user_id, lemma, book_id)
+       VALUES ($1, $2, $3)
+       ON CONFLICT (user_id, lemma) DO NOTHING`,
+      [userId, lemma, bookId],
+    );
 
-  const paperRow = await db.queryOne<{ vocab_id: string }>(
-    `SELECT vocab_id FROM vocab_entries WHERE user_id = $1 AND LOWER(lemma) = $2 ORDER BY updated_at DESC LIMIT 1`,
-    [userId, lemma],
-  );
+    const prev = await tx.queryOne<ProgressRow>(
+      `SELECT lemma, book_id, vocab_id, stage, ease_factor, interval_days, repetitions,
+              lapse_count, review_count, mastery_status, last_rating,
+              first_learned_at, last_reviewed_at, next_review_at
+         FROM vocab_word_progress
+        WHERE user_id = $1 AND lemma = $2
+        FOR UPDATE`,
+      [userId, lemma],
+    );
 
-  const isFirstLearn = !prev || prev.mastery_status === 'new' || !prev.first_learned_at;
-  const srs = computeNextWordSrs(
-    {
-      stage: Number(prev?.stage ?? 0),
-      easeFactor: Number(prev?.ease_factor ?? 2.5),
-      intervalDays: Number(prev?.interval_days ?? 0),
-      repetitions: Number(prev?.repetitions ?? 0),
-      lapseCount: Number(prev?.lapse_count ?? 0),
-      reviewCount: Number(prev?.review_count ?? 0),
-    },
-    input.rating,
-    nowMs,
-    { hintUsed: input.hintUsed === true },
-  );
+    if (idempotencyKey) {
+      const cached = await tx.queryOne<{ response_json: string }>(
+        `SELECT response_json FROM action_idempotency WHERE action_id = $1`,
+        [idempotencyKey],
+      );
+      if (cached) {
+        return { replayed: true as const, cached: JSON.parse(cached.response_json) };
+      }
+    }
 
-  const vocabId = paperRow?.vocab_id ?? prev?.vocab_id ?? null;
+    const paperRow = input.vocabId
+      ? { vocab_id: input.vocabId }
+      : await tx.queryOne<{ vocab_id: string }>(
+          `SELECT vocab_id FROM vocab_entries WHERE user_id = $1 AND LOWER(lemma) = $2 ORDER BY updated_at DESC LIMIT 1`,
+          [userId, lemma],
+        );
+    const vocabId = paperRow?.vocab_id ?? prev?.vocab_id ?? null;
 
-  await db.withTransaction(async (tx) => {
+    // On-demand compatibility import from legacy vocab_review_states if word_progress has no reviews yet.
+    let baseStage = Number(prev?.stage ?? 0);
+    let baseInterval = Number(prev?.interval_days ?? 0);
+    let baseReps = Number(prev?.repetitions ?? 0);
+    let baseLapses = Number(prev?.lapse_count ?? 0);
+    let baseReviews = Number(prev?.review_count ?? 0);
+    let baseFirstLearned = toIsoOrNull(prev?.first_learned_at);
+    if (baseReviews === 0 && vocabId) {
+      const legacy = await tx.queryOne<{
+        stage: number;
+        interval_days: number;
+        lapse_count: number;
+        review_count: number;
+        last_reviewed_at: string | null;
+      }>(
+        `SELECT stage, interval_days, lapse_count, review_count, last_reviewed_at
+           FROM vocab_review_states WHERE vocab_id = $1`,
+        [vocabId],
+      );
+      if (legacy && Number(legacy.review_count ?? 0) > 0) {
+        baseStage = Number(legacy.stage ?? 0);
+        baseInterval = Number(legacy.interval_days ?? 0);
+        baseReps = Math.max(0, baseStage);
+        baseLapses = Number(legacy.lapse_count ?? 0);
+        baseReviews = Number(legacy.review_count ?? 0);
+        baseFirstLearned = toIsoOrNull(legacy.last_reviewed_at) ?? baseFirstLearned;
+      }
+    }
+
+    const firstLearn = baseReviews === 0 && (!prev || prev.mastery_status === 'new' || !baseFirstLearned);
+    const nextSrs = computeNextWordSrs(
+      {
+        stage: baseStage,
+        easeFactor: Number(prev?.ease_factor ?? 2.5),
+        intervalDays: baseInterval,
+        repetitions: baseReps,
+        lapseCount: baseLapses,
+        reviewCount: baseReviews,
+      },
+      input.rating,
+      nowMs,
+      { hintUsed: input.hintUsed === true },
+    );
+
     await tx.execute(
       `INSERT INTO vocab_word_progress
          (user_id, lemma, book_id, vocab_id, stage, ease_factor, interval_days, repetitions,
@@ -1224,28 +1305,28 @@ export async function rateStudyWord(
         lemma,
         bookId,
         vocabId,
-        srs.stage,
-        srs.easeFactor,
-        srs.intervalDays,
-        srs.repetitions,
-        srs.lapseCount,
-        srs.reviewCount,
-        srs.masteryStatus,
-        srs.effectiveRating,
-        isFirstLearn ? nowIso : toIsoOrNull(prev?.first_learned_at) ?? nowIso,
+        nextSrs.stage,
+        nextSrs.easeFactor,
+        nextSrs.intervalDays,
+        nextSrs.repetitions,
+        nextSrs.lapseCount,
+        nextSrs.reviewCount,
+        nextSrs.masteryStatus,
+        nextSrs.effectiveRating,
+        firstLearn ? nowIso : baseFirstLearned ?? nowIso,
         nowIso,
-        srs.nextReviewAt,
+        nextSrs.nextReviewAt,
       ],
     );
 
     // Sync into vocab_review_states + vocab_entries when linked to real paper vocab
     if (vocabId) {
       const legacyRating =
-        srs.effectiveRating === 'easy'
+        nextSrs.effectiveRating === 'easy'
           ? 'known'
-          : srs.effectiveRating === 'unfamiliar'
+          : nextSrs.effectiveRating === 'unfamiliar'
             ? 'hard'
-            : srs.effectiveRating;
+            : nextSrs.effectiveRating;
       await tx.execute(
         `INSERT INTO vocab_review_states
            (vocab_id, stage, interval_days, lapse_count, review_count, last_rating, last_reviewed_at, next_review_at)
@@ -1260,26 +1341,26 @@ export async function rateStudyWord(
                next_review_at = EXCLUDED.next_review_at`,
         [
           vocabId,
-          srs.stage,
-          Math.max(0, Math.round(srs.intervalDays)),
-          srs.lapseCount,
-          srs.reviewCount,
+          nextSrs.stage,
+          Math.max(0, Math.round(nextSrs.intervalDays)),
+          nextSrs.lapseCount,
+          nextSrs.reviewCount,
           legacyRating,
           nowIso,
-          srs.nextReviewAt,
+          nextSrs.nextReviewAt,
         ],
       );
       await tx.execute(
         `UPDATE vocab_entries SET status = $2, updated_at = $3 WHERE vocab_id = $1`,
-        [vocabId, srs.masteryStatus === 'mastered' ? 'mastered' : 'active', nowIso],
+        [vocabId, nextSrs.masteryStatus === 'mastered' ? 'mastered' : 'active', nowIso],
       );
     }
 
-    const addNew = isFirstLearn ? 1 : 0;
-    const addReview = isFirstLearn ? 0 : 1;
-    const addKnown = srs.effectiveRating === 'known' || srs.effectiveRating === 'easy' ? 1 : 0;
-    const addHard = srs.effectiveRating === 'unfamiliar' || srs.effectiveRating === 'hard' ? 1 : 0;
-    const addAgain = srs.effectiveRating === 'again' ? 1 : 0;
+    const addNew = firstLearn ? 1 : 0;
+    const addReview = firstLearn ? 0 : 1;
+    const addKnown = nextSrs.effectiveRating === 'known' || nextSrs.effectiveRating === 'easy' ? 1 : 0;
+    const addHard = nextSrs.effectiveRating === 'unfamiliar' || nextSrs.effectiveRating === 'hard' ? 1 : 0;
+    const addAgain = nextSrs.effectiveRating === 'again' ? 1 : 0;
 
     await tx.execute(
       `INSERT INTO vocab_daily_logs
@@ -1294,7 +1375,41 @@ export async function rateStudyWord(
              updated_at = NOW()`,
       [userId, todayStr, addNew, addReview, addKnown, addHard, addAgain],
     );
+
+    const payload = {
+      lemma,
+      effectiveRating: nextSrs.effectiveRating,
+      recordedLabel: nextSrs.recordedLabel,
+      masteryStatus: nextSrs.masteryStatus,
+      stage: nextSrs.stage,
+      easeFactor: nextSrs.easeFactor,
+      intervalDays: nextSrs.intervalDays,
+      reviewCount: nextSrs.reviewCount,
+      lapseCount: nextSrs.lapseCount,
+      nextReviewAt: nextSrs.nextReviewAt,
+      requeueInSession: nextSrs.requeueInSession,
+      requiredPasses: nextSrs.requiredPasses,
+    };
+
+    if (idempotencyKey && input.actionId) {
+      await tx.execute(
+        `INSERT INTO action_idempotency
+           (action_id, raw_action_id, endpoint, attempt_id, resource_key, status_code, response_json, created_at)
+         VALUES ($1, $2, 'vocab_study_rate', '', $3, 200, $4, $5)
+         ON CONFLICT DO NOTHING`,
+        [idempotencyKey, input.actionId, lemma, JSON.stringify(payload), nowIso],
+      );
+    }
+
+    return { replayed: false as const, isFirstLearn: firstLearn, srs: nextSrs, payload };
   });
+
+  if (txOutcome.replayed) {
+    const overview = await getVocabStudyOverview(db, userId);
+    return { ...txOutcome.cached, today: overview.today };
+  }
+
+  const { isFirstLearn, srs, payload } = txOutcome;
 
   // Record unified learning event so AI Tutor & 4D learning profile see wordbook progress
   try {
@@ -1326,18 +1441,7 @@ export async function rateStudyWord(
 
   const overview = await getVocabStudyOverview(db, userId);
   return {
-    lemma,
-    effectiveRating: srs.effectiveRating,
-    recordedLabel: srs.recordedLabel,
-    masteryStatus: srs.masteryStatus,
-    stage: srs.stage,
-    easeFactor: srs.easeFactor,
-    intervalDays: srs.intervalDays,
-    reviewCount: srs.reviewCount,
-    lapseCount: srs.lapseCount,
-    nextReviewAt: srs.nextReviewAt,
-    requeueInSession: srs.requeueInSession,
-    requiredPasses: srs.requiredPasses,
+    ...payload,
     today: overview.today,
   };
 }

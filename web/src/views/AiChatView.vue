@@ -447,7 +447,7 @@ async function consumePromptQuery(): Promise<void> {
 }
 
 watch(
-  () => [route.query.prompt, route.query.autoSend, route.query.workspaceId] as const,
+  () => [route.query.prompt, route.query.autoSend, route.query.workspaceId, route.query.itemId] as const,
   ([prompt]) => {
     if (typeof prompt === 'string' && prompt.trim()) {
       void consumePromptQuery();
@@ -648,7 +648,7 @@ onBeforeUnmount(() => {
         <p v-if="listNotice" class="ai-chat-notice" role="status">{{ listNotice }}</p>
         <div v-if="sessionsLoading && sessions.length === 0" class="ai-session-empty">正在加载会话…</div>
         <div v-else-if="sessions.length === 0" class="ai-session-empty">
-          还没有历史会话。发送第一条问题后会自动创建。
+          暂无对话
         </div>
         <ul v-else class="ai-session-list">
           <li
@@ -766,7 +766,6 @@ onBeforeUnmount(() => {
             <template #empty>
               <div class="ai-hero">
                 <h2 class="ai-hero-title">今天想先攻克哪一块？</h2>
-                <p class="ai-hero-sub">支持真卷同屏标注、原音精听定位与互动工作区，右下角可随时调节思考深度。</p>
                 <div class="ai-starter-grid">
                   <button
                     v-for="card in starterCards"

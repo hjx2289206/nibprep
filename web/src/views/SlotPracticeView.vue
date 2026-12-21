@@ -14,7 +14,9 @@ import { usePracticeVocab } from '../api/usePracticeVocab';
 import AiTutorPanel from '../components/ai/AiTutorPanel.vue';
 import AiSceneDock from '../components/ai/AiSceneDock.vue';
 import AiSceneLayer from '../components/ai/AiSceneLayer.vue';
-import { PAGE_ACTIONS } from '@shared/ai/pageActions';
+import { PAGE_ACTIONS } from '@shared/ai/pageActionConstants';
+import { usePracticeFocusMode } from '../composables/usePracticeFocusMode';
+import { usePracticeShortcuts } from '../composables/usePracticeShortcuts';
 import { usePageCapability, validateSceneTarget } from '../composables/usePageCapability';
 import { useTeachingSceneController } from '../composables/useTeachingSceneController';
 import { consumeQueuedPaperScene, peekQueuedPaperScene, useAiStore } from '../stores/ai';
@@ -439,6 +441,36 @@ function handleFocusBlank(id: string) {
   activeSlotId.value = id;
   if (checkResult.value) drawerOpen.value = true;
 }
+
+const { isFocused: slotFocused, toggleFocus: toggleSlotFocus, exitFocus: exitSlotFocus } = usePracticeFocusMode();
+
+function stepSlotBlank(delta: -1 | 1): void {
+  const blanks = currentBlanks.value;
+  if (!blanks.length) return;
+  const idx = Math.max(0, blanks.findIndex((b) => b.id === activeSlotId.value));
+  const next = blanks[Math.min(Math.max(0, idx + delta), blanks.length - 1)];
+  if (next) activeSlotId.value = next.id;
+}
+
+usePracticeShortcuts({
+  enabled: () => Boolean(currentBlanks.value.length > 0),
+  optionKeys: () => Array.from(keyToWord.value.keys()).map((k) => k.toUpperCase()),
+  onChoose: (key) => {
+    const targetId = activeSlotId.value || currentBlanks.value[0]?.id;
+    if (!targetId || checkResult.value) return;
+    handleChoose(targetId, key);
+  },
+  onPrev: () => stepSlotBlank(-1),
+  onNext: () => stepSlotBlank(1),
+  onToggleFocus: toggleSlotFocus,
+  onEscape: () => {
+    if (drawerOpen.value) {
+      drawerOpen.value = false;
+      return;
+    }
+    if (slotFocused.value) exitSlotFocus();
+  },
+});
 
 function nextEmptyBlankAfter(id: string) {
   const blanks = currentBlanks.value;

@@ -69,7 +69,7 @@ describe('user registration, login and integrated vocab SRS persistence', () => 
   });
 
   afterEach(async () => {
-    await db.close();
+    await db?.close();
   });
 
   it('registers a new account, logs in by username/email, isolates users and detects device platform', async () => {

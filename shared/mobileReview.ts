@@ -108,6 +108,19 @@ export interface ReviewItem {
   /** Optional display metadata. */
   wrongCount?: number;
   paperLabel?: string;
+  /** Safe deep-link locator metadata (never contains answers or payloads). */
+  source?: {
+    materialId?: string;
+    segmentId?: string;
+    attemptId?: string;
+  };
+  /** UI affordance hints; server always re-authorizes on access. */
+  capabilities?: {
+    openOriginal: boolean;
+    intensive: boolean;
+    aiHint: boolean;
+    aiExplain: boolean;
+  };
 }
 
 export interface MistakeCheckResult {

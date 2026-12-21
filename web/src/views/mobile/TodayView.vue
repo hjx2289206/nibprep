@@ -173,7 +173,7 @@ onBeforeUnmount(() => {
         </div>
         <div v-else class="mobile-resume-row">
           <p class="mobile-empty-inline">
-            {{ learningState?.recordingPaused ? '学习记录已暂停；去设置里可恢复记录或清空历史。' : '还没有精听记录，去精听页开始一篇。' }}
+            {{ learningState?.recordingPaused ? '记录已暂停' : '暂无精听记录' }}
           </p>
           <RouterLink
             v-if="learningState?.recordingPaused"
@@ -252,7 +252,6 @@ onBeforeUnmount(() => {
       <div v-else-if="!error" class="mobile-empty-state">
         <CheckCircle2 aria-hidden="true" />
         <h2>今日暂无复习任务</h2>
-        <p>先去完整练习里做题或收藏单词，手机端会同步你的进度。</p>
         <div class="mobile-empty-actions">
           <RouterLink :to="{ path: '/', query: { full: '1' } }" class="mobile-btn-primary">打开完整练习</RouterLink>
         </div>

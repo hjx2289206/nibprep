@@ -1,14 +1,21 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onMounted } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import AiMemoryProfileView from './AiMemoryProfileView.vue';
 import DevicesView from './DevicesView.vue';
 import { useDeviceLayout } from '../composables/useDeviceLayout';
+import { useAuthStatus } from '../composables/useAuthStatus';
 
 type SettingsTab = 'profile' | 'devices';
 
 const route = useRoute();
 const { isDesktop } = useDeviceLayout();
+const { status: authStatus, refreshAuthStatus } = useAuthStatus();
+const canAccessWorkbench = computed(() => authStatus.value?.isOwner === true);
+
+onMounted(() => {
+  if (!authStatus.value) void refreshAuthStatus();
+});
 
 const activeTab = computed<SettingsTab>(() => (route.query.tab === 'devices' ? 'devices' : 'profile'));
 const activeView = computed(() => (activeTab.value === 'devices' ? DevicesView : AiMemoryProfileView));
@@ -46,9 +53,8 @@ const activeView = computed(() => (activeTab.value === 'devices' ? DevicesView :
       <component :is="activeView" />
     </KeepAlive>
 
-    <div v-if="activeTab === 'devices' && isDesktop" class="page-shell settings-admin" data-settings-admin>
-      <span>桌面端素材管理</span>
-      <RouterLink to="/workbench" class="btn-muted">管理工作台 · 真题导入与听力校对</RouterLink>
+    <div v-if="activeTab === 'devices' && isDesktop && canAccessWorkbench" class="page-shell settings-admin" data-settings-admin>
+      <RouterLink to="/workbench" class="btn-muted">管理工作台</RouterLink>
     </div>
   </div>
 </template>

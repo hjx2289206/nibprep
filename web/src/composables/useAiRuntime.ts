@@ -1,5 +1,5 @@
 import { computed, ref } from 'vue';
-import { PAGE_ACTIONS, type ClientActionClientStatus } from '@shared/ai/pageActions';
+import { PAGE_ACTIONS, type ClientActionClientStatus } from '@shared/ai/pageActionConstants';
 import {
   createAiRun,
   getAiRun,

@@ -367,7 +367,7 @@ describe('workspace persistence, dual versions, permissions and exam lock', () =
   });
 
   afterEach(async () => {
-    await db.close();
+    await db?.close();
   });
 
   it('keeps progress and learning evidence intact across layout patch and restore', async () => {
