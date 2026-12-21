@@ -241,4 +241,74 @@ describe('M1 PG hardening (RBAC owner guard & concurrent first-time vocab rating
     expect(checkLocked.statusCode).toBe(403);
     expect(checkLocked.json<{ error: string }>().error).toBe('ITEM_ANSWER_LOCKED');
   });
+
+  it('serves unified deduplicated due queue on mobile /words matching /api/mobile/today dueCount', async () => {
+    db = await createTestDb();
+    app = await buildApp({ db });
+    await app.ready();
+
+    const userId = 'local-learner-1';
+    const paperId = 'CET4-2025-12-1';
+    const pastIso = new Date(Date.now() - 3600_000).toISOString();
+    const futureIso = new Date(Date.now() + 5 * 86_400_000).toISOString();
+    const nowIso = new Date().toISOString();
+
+    // 1 due saved word (abandon) + 1 future saved word (benefit)
+    await db.execute(
+      `INSERT INTO vocab_entries (vocab_id, user_id, lemma, sense_key, phonetic, pos, meaning_zh, status, created_at, updated_at)
+       VALUES
+         ('voc-c1-1', $1, 'abandon', 'abandon.1', '/əˈbændən/', 'v.', '放弃', 'active', $2, $2),
+         ('voc-c1-2', $1, 'benefit', 'benefit.1', '/ˈbenɪfɪt/', 'n.', '益处', 'active', $2, $2)`,
+      [userId, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO vocab_contexts (context_id, vocab_id, surface_form, sentence, paper_id, item_id, created_at)
+       VALUES
+         ('ctx-c1-1', 'voc-c1-1', 'abandon', 'Do not abandon your goal.', $1, $2, $3),
+         ('ctx-c1-2', 'voc-c1-2', 'benefit', 'Reading has clear benefit.', $1, $2, $3)`,
+      [paperId, `${paperId}-46`, nowIso],
+    );
+    // Progress rows: abandon (overlapping due), benefit (future), accomplish (wordbook-only due)
+    await db.execute(
+      `INSERT INTO vocab_word_progress
+         (user_id, lemma, book_id, stage, ease_factor, interval_days, repetitions, lapse_count, review_count, mastery_status, next_review_at, updated_at)
+       VALUES
+         ($1, 'abandon', 'cet4_core_high_freq', 1, 2.5, 1, 1, 0, 1, 'reviewing', $2, $4),
+         ($1, 'benefit', 'cet4_core_high_freq', 2, 2.5, 4, 2, 0, 2, 'reviewing', $3, $4),
+         ($1, 'accomplish', 'cet4_core_high_freq', 1, 2.5, 1, 1, 0, 1, 'reviewing', $2, $4)`,
+      [userId, pastIso, futureIso, nowIso],
+    );
+
+    const today1 = (await app.inject({ url: '/api/mobile/today' })).json<{ dueCount: number }>();
+    const words1 = (await app.inject({ url: '/api/mobile/words' })).json<{
+      words: Array<{ vocabId: string; word: string; dueAtMs: number }>;
+    }>().words;
+    const dueWords1 = words1.filter((w) => w.dueAtMs <= Date.now());
+    expect(today1.dueCount).toBe(2);
+    expect(dueWords1).toHaveLength(2);
+    expect(dueWords1.map((w) => w.word).sort()).toEqual(['abandon', 'accomplish']);
+    expect(dueWords1.find((w) => w.word === 'accomplish')?.vocabId).toBe('study:accomplish');
+
+    // Rate the study-book-only card through mobile endpoint + verify idempotency.
+    const rate1 = await app.inject({
+      method: 'POST',
+      url: '/api/mobile/words/study%3Aaccomplish/rate',
+      payload: { rating: 'known', actionId: 'c1-study-rate-1' },
+    });
+    expect(rate1.statusCode).toBe(200);
+    const replay = await app.inject({
+      method: 'POST',
+      url: '/api/mobile/words/study%3Aaccomplish/rate',
+      payload: { rating: 'again', actionId: 'c1-study-rate-1' },
+    });
+    expect(replay.statusCode).toBe(200);
+    expect(replay.json()).toEqual(rate1.json());
+
+    const today2 = (await app.inject({ url: '/api/mobile/today' })).json<{ dueCount: number }>();
+    const words2 = (await app.inject({ url: '/api/mobile/words' })).json<{
+      words: Array<{ vocabId: string; word: string; dueAtMs: number }>;
+    }>().words;
+    expect(today2.dueCount).toBe(1);
+    expect(words2.filter((w) => w.dueAtMs <= Date.now())).toHaveLength(1);
+  });
 });

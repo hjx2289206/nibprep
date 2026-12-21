@@ -437,6 +437,93 @@ export function isVocabProgressDue(
   return Number.isFinite(ms) && ms <= nowMs;
 }
 
+export interface DueVocabStudyWord {
+  lemma: string;
+  stage: number;
+  lapseCount: number;
+  dueAtMs: number;
+  meaningZh: string;
+  phonetic: string;
+  pos: string;
+  sentence: string;
+  sourceLabel: string;
+}
+
+export async function listDueVocabStudyWords(
+  db: DbClient,
+  userId: string,
+  nowMs: number = Date.now(),
+): Promise<DueVocabStudyWord[]> {
+  const plan = await getOrCreateStudyPlan(db, userId);
+  const todayStr = localStudyDate(new Date(nowMs));
+  const [rows, logRow] = await Promise.all([
+    db.query<{
+      lemma: string;
+      book_id: string;
+      stage: number | string;
+      lapse_count: number | string;
+      mastery_status: string;
+      next_review_at: Date | string | null;
+    }>(
+      `SELECT lemma, book_id, stage, lapse_count, mastery_status, next_review_at
+         FROM vocab_word_progress
+        WHERE user_id = $1 AND mastery_status <> 'new'`,
+      [userId],
+    ),
+    db.queryOne<{ review_count: number | string }>(
+      `SELECT review_count FROM vocab_daily_logs WHERE user_id = $1 AND study_date = $2`,
+      [userId, todayStr],
+    ),
+  ]);
+
+  const reviewDone = Number(logRow?.review_count ?? 0);
+  const remainingBudget = Math.max(0, plan.dailyReviewLimit - reviewDone);
+  if (remainingBudget <= 0) return [];
+
+  const dueRows = rows
+    .filter((row) => isVocabProgressDue(row, nowMs))
+    .map((row) => {
+      const nextIso = toIsoOrNull(row.next_review_at);
+      const parsedMs = nextIso ? Date.parse(nextIso) : NaN;
+      return {
+        lemma: String(row.lemma ?? '').trim().toLowerCase(),
+        bookId: String(row.book_id ?? ''),
+        stage: Number(row.stage ?? 0),
+        lapseCount: Number(row.lapse_count ?? 0),
+        dueAtMs: Number.isFinite(parsedMs) ? parsedMs : 0,
+      };
+    })
+    .filter((row) => Boolean(row.lemma))
+    .sort((a, b) => {
+      const aErr = a.lapseCount >= 2 ? 0 : 1;
+      const bErr = b.lapseCount >= 2 ? 0 : 1;
+      if (aErr !== bErr) return aErr - bErr;
+      if (a.dueAtMs !== b.dueAtMs) return a.dueAtMs - b.dueAtMs;
+      return a.lemma.localeCompare(b.lemma);
+    })
+    .slice(0, remainingBudget);
+
+  return dueRows.map((row) => {
+    const wbFound = lookupWordbookEntry(row.lemma);
+    const wbEntry = wbFound?.entry;
+    const dict = !wbEntry ? lookupWord(row.lemma) : null;
+    const book =
+      getPublicWordbook(row.bookId) ??
+      (wbFound?.bookIds[0] ? getPublicWordbook(wbFound.bookIds[0]) : undefined);
+    return {
+      lemma: row.lemma,
+      stage: row.stage,
+      lapseCount: row.lapseCount,
+      dueAtMs: row.dueAtMs,
+      meaningZh: wbEntry?.meaningZh || dict?.meaningZh || '暂无释义',
+      phonetic: wbEntry?.phoneticUs || dict?.phonetic || '',
+      pos: wbEntry?.pos || dict?.pos || '',
+      sentence: wbEntry?.examples?.[0]?.en || '',
+      sourceLabel: book?.title || '四级词书计划',
+    };
+  });
+}
+
 export async function listDueVocabLemmas(
   db: DbClient,
   userId: string,

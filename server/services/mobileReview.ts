@@ -1,4 +1,4 @@
-import { getVocabStudyOverview, listDueVocabLemmas, rateStudyWord } from './vocabStudy.js';
+import { getVocabStudyOverview, listDueVocabStudyWords, rateStudyWord } from './vocabStudy.js';
 import { assertExamLockedError, hasInProgressExam } from './tutor/examLock.js';
 import { evaluateItemPermissions } from './tutor/itemAccess.js';
 import { currentUserId } from '../auth/identity.js';
@@ -339,6 +339,7 @@ async function loadReviewWords(
   }
 
   const words: Array<{ word: ReviewWord; isNew: boolean; order: number }> = [];
+  const seenLemmas = new Set<string>();
   for (const [order, entry] of entries.entries()) {
     const vocabId = String(entry.vocab_id);
     const contexts = contextsByVocab.get(vocabId) ?? [];
@@ -391,6 +392,7 @@ async function loadReviewWords(
       ? `${paperInfo?.label ?? primary.paperId} · 第 ${primaryPrinted} 题`
       : (paperInfo?.label ?? primary.paperId);
     const lemmaLower = String(entry.lemma ?? '').toLowerCase();
+    seenLemmas.add(lemmaLower);
     const state = progressByLemma.get(lemmaLower) ?? states.get(vocabId);
     const word: ReviewWord = {
       vocabId,
@@ -407,6 +409,36 @@ async function loadReviewWords(
       sources,
     };
     words.push({ word, isNew: !state, order });
+  }
+
+  // Merge due wordbook study words (deduplicated by lemma) so mobile /words queue
+  // and /api/mobile/today dueCount share the exact same authoritative due set.
+  if (blocked.size === 0) {
+    const dueStudyWords = await listDueVocabStudyWords(db, userId, nowMs).catch(() => []);
+    let studyOrder = entries.length;
+    for (const item of dueStudyWords) {
+      const lemmaLower = item.lemma.toLowerCase();
+      if (seenLemmas.has(lemmaLower)) continue;
+      seenLemmas.add(lemmaLower);
+      words.push({
+        word: {
+          vocabId: `study:${lemmaLower}`,
+          word: item.lemma,
+          meaning: item.meaningZh,
+          sentence: item.sentence,
+          stage: item.stage,
+          lapseCount: item.lapseCount,
+          dueAtMs: item.dueAtMs,
+          audio: null,
+          phonetic: item.phonetic,
+          pos: item.pos,
+          sourceLabel: item.sourceLabel,
+          sources: [],
+        },
+        isNew: false,
+        order: studyOrder++,
+      });
+    }
   }
 
   const bucket = (item: { word: ReviewWord; isNew: boolean }) => {
@@ -1380,10 +1412,7 @@ export function registerMobileReview(app: FastifyInstance, db: DbClient): void {
     const paperInfos = await loadAllowedPaperInfos(db, blocked);
     const words = await loadReviewWords(db, userId, nowMs);
     const mistakes = await loadMistakeItems(db, userId, paperInfos);
-    const dueLemmaSet = new Set<string>();
-    for (const w of words) {
-      if (w.dueAtMs <= nowMs) dueLemmaSet.add(w.word.toLowerCase());
-    }
+    const dueCount = words.filter((w) => w.dueAtMs <= nowMs).length;
     const mistakeCount = mistakes.filter((m) => !m.item.mastered).length;
     const { entries } = await loadAvailableTracks(db, userId, paperInfos);
     let resume: MobileTrack | null = null;
@@ -1395,19 +1424,10 @@ export function registerMobileReview(app: FastifyInstance, db: DbClient): void {
         resume = entry.track;
       }
     }
-    const [studyOverview, dueStudyLemmas] = await Promise.all([
-      getVocabStudyOverview(db, userId).catch(() => null),
-      listDueVocabLemmas(db, userId, nowMs).catch(() => [] as string[]),
-    ]);
-    const remainingStudyBudget = studyOverview
-      ? Math.max(0, studyOverview.plan.dailyReviewLimit - studyOverview.today.reviewDone)
-      : dueStudyLemmas.length;
-    for (const lemma of dueStudyLemmas.slice(0, remainingStudyBudget)) {
-      dueLemmaSet.add(lemma);
-    }
+    const studyOverview = await getVocabStudyOverview(db, userId).catch(() => null);
     const activeBook = studyOverview?.books.find((b) => b.bookId === studyOverview.plan.activeBookId);
     const summary = {
-      dueCount: dueLemmaSet.size,
+      dueCount,
       mistakeCount,
       resume,
       ...(studyOverview
@@ -1448,24 +1468,40 @@ export function registerMobileReview(app: FastifyInstance, db: DbClient): void {
     }
     const { rating, actionId } = parsed.data;
     const scopedKey = `mobile_word_rate|${userId}|${vocabId}|${actionId}`;
-    const blocked = await inProgressExamPaperIds(db, userId);
-    const paperInfos = await loadAllowedPaperInfos(db, blocked);
-    const ctxRows = await db.query(`SELECT vc.paper_id FROM vocab_contexts vc
-         JOIN vocab_entries ve ON ve.vocab_id = vc.vocab_id
-         WHERE ve.vocab_id = $1 AND ve.user_id = $2`, [vocabId, userId]) as Array<{ paper_id: string }>;
-    const hasFormalContext = ctxRows.some((r) => {
-      const pid = String(r.paper_id);
-      return !pid.startsWith('FIXTURE-') && paperInfos.has(pid);
-    });
-    if (!hasFormalContext) {
-      return reply.code(404).send({ error: 'WORD_NOT_FOUND', vocabId });
-    }
+    let targetLemma: string;
+    let linkedVocabId: string | undefined;
 
-    const entryRow = await db.queryOne<{ lemma: string }>(
-      `SELECT lemma FROM vocab_entries WHERE vocab_id = $1 AND user_id = $2`,
-      [vocabId, userId],
-    );
-    if (!entryRow) return reply.code(404).send({ error: 'WORD_NOT_FOUND', vocabId });
+    if (vocabId.startsWith('study:')) {
+      const studyLemma = vocabId.slice('study:'.length).trim().toLowerCase();
+      if (!studyLemma) return reply.code(404).send({ error: 'WORD_NOT_FOUND', vocabId });
+      const progRow = await db.queryOne<{ lemma: string; vocab_id: string | null }>(
+        `SELECT lemma, vocab_id FROM vocab_word_progress WHERE user_id = $1 AND lemma = $2`,
+        [userId, studyLemma],
+      );
+      if (!progRow) return reply.code(404).send({ error: 'WORD_NOT_FOUND', vocabId });
+      targetLemma = progRow.lemma;
+      linkedVocabId = progRow.vocab_id ?? undefined;
+    } else {
+      const blocked = await inProgressExamPaperIds(db, userId);
+      const paperInfos = await loadAllowedPaperInfos(db, blocked);
+      const ctxRows = await db.query(`SELECT vc.paper_id FROM vocab_contexts vc
+           JOIN vocab_entries ve ON ve.vocab_id = vc.vocab_id
+           WHERE ve.vocab_id = $1 AND ve.user_id = $2`, [vocabId, userId]) as Array<{ paper_id: string }>;
+      const hasFormalContext = ctxRows.some((r) => {
+        const pid = String(r.paper_id);
+        return !pid.startsWith('FIXTURE-') && paperInfos.has(pid);
+      });
+      if (!hasFormalContext) {
+        return reply.code(404).send({ error: 'WORD_NOT_FOUND', vocabId });
+      }
+      const entryRow = await db.queryOne<{ lemma: string }>(
+        `SELECT lemma FROM vocab_entries WHERE vocab_id = $1 AND user_id = $2`,
+        [vocabId, userId],
+      );
+      if (!entryRow) return reply.code(404).send({ error: 'WORD_NOT_FOUND', vocabId });
+      targetLemma = entryRow.lemma;
+      linkedVocabId = vocabId;
+    }
 
     const cached = await db.queryOne<{ response_json: string }>(
       `SELECT response_json FROM action_idempotency WHERE action_id = $1`,
@@ -1475,8 +1511,8 @@ export function registerMobileReview(app: FastifyInstance, db: DbClient): void {
 
     // Delegate to the single authoritative vocabStudy scheduler & locked transaction.
     const rated = await rateStudyWord(db, userId, {
-      lemma: entryRow.lemma,
-      vocabId,
+      lemma: targetLemma,
+      vocabId: linkedVocabId,
       rating,
       actionId: scopedKey,
     });

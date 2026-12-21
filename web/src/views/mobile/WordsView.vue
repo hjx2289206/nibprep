@@ -656,8 +656,8 @@ onBeforeUnmount(() => {
                   <span v-if="lookupLoading && !frontPhonetic" class="mobile-empty-inline">音标查询中…</span>
                 </p>
 
-                <blockquote class="mobile-context">
-                  <p>
+                <blockquote v-if="current.sentence || sourceLabel" class="mobile-context">
+                  <p v-if="current.sentence">
                     <template v-for="(part, index) in sentenceParts" :key="index">
                       <strong v-if="part.hit">{{ part.text }}</strong>
                       <template v-else>{{ part.text }}</template>
