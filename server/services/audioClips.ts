@@ -91,7 +91,7 @@ export function registerAudioClips(
   const decoded = new Map<string, Promise<DecodedTrack>>();
   const decodedMeta = new Map<
     string,
-    { file: string; totalBytes: number; lastAccessMs: number; activeReaders: number }
+    { file: string; totalBytes: number; lastAccessMs: number; activeReaders: number; evicting?: boolean }
   >();
   const rawMaxCacheBytes = Number(env.INKPREP_AUDIO_CLIP_CACHE_MAX_BYTES);
   // Keep decoded PCM cache safely under production's 128 MiB /tmp tmpfs cap.
@@ -116,28 +116,31 @@ export function registerAudioClips(
     for (const entry of decodedMeta.values()) total += entry.totalBytes;
     if (total <= maxCacheBytes) return true;
     const candidates = [...decodedMeta.entries()]
-      .filter(([key, entry]) => key !== keepHash && entry.activeReaders === 0)
+      .filter(([key, entry]) => key !== keepHash && !entry.evicting && entry.activeReaders === 0)
       .sort((a, b) => a[1].lastAccessMs - b[1].lastAccessMs);
     for (const [key, entry] of candidates) {
       if (total <= maxCacheBytes) break;
+      if (entry.activeReaders > 0) continue;
+      // Synchronously mark evicting and detach from decoded lookup BEFORE awaiting rm()
+      // so no concurrent request can acquire a reader handle on a file being unlinked.
+      entry.evicting = true;
+      const savedPending = decoded.get(key);
+      decoded.delete(key);
       try {
         await rm(entry.file, { force: true });
-        decoded.delete(key);
         decodedMeta.delete(key);
         total -= entry.totalBytes;
       } catch {
-        // Keep metadata accounting accurate if unlink fails.
+        entry.evicting = false;
+        if (savedPending && !decoded.has(key)) decoded.set(key, savedPending);
       }
     }
     return total <= maxCacheBytes;
   }
 
   async function ensureCacheCapacity(keepHash: string, reserveBytes: number): Promise<void> {
-    for (let attempt = 0; attempt < 5; attempt += 1) {
-      if (await evictCacheIfNeeded(keepHash, reserveBytes)) return;
-      if (decodedMeta.size === 0) return;
-      await new Promise((resolve) => setTimeout(resolve, 150));
-    }
+    // Fail fast instead of sleeping inside the serialized decode chain to avoid
+    // head-of-line blocking across distinct cold tracks when all cached files are active.
     if (!(await evictCacheIfNeeded(keepHash, reserveBytes)) && decodedMeta.size > 0) {
       throw new AudioCacheBusyError();
     }
@@ -244,8 +247,10 @@ export function registerAudioClips(
     try {
       pcm = await pending;
     } catch (err) {
-      if (decoded.get(hash) === pending) decoded.delete(hash);
-      decodedMeta.delete(hash);
+      if (decoded.get(hash) === pending) {
+        decoded.delete(hash);
+        decodedMeta.delete(hash);
+      }
       if (err instanceof AudioCacheBusyError) {
         reply.header('Retry-After', '1');
         return reply.code(503).send({ error: 'AUDIO_CACHE_BUSY', message: '音频缓存繁忙，请稍后重试' });
@@ -254,6 +259,10 @@ export function registerAudioClips(
       return reply.code(503).send({ error: 'AUDIO_DECODE_FAILED', message: '原音解码失败' });
     }
     const meta = decodedMeta.get(hash);
+    if (meta?.evicting) {
+      reply.header('Retry-After', '1');
+      return reply.code(503).send({ error: 'AUDIO_CACHE_BUSY', message: '音频缓存更新中，请稍后重试' });
+    }
     if (meta) {
       meta.lastAccessMs = Date.now();
       meta.activeReaders += 1;

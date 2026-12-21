@@ -76,7 +76,7 @@ const sourceLabel = computed(() =>
         class="writing-annotation-badge"
         :class="aiStatus === 'verified_llm' ? 'is-ai' : 'is-fallback'"
       >
-        {{ aiStatus === 'verified_llm' ? 'AI 评阅' : '基础批改 · 非模型输出' }}
+        {{ aiStatus === 'verified_llm' ? 'AI 批改' : '规则初检' }}
       </span>
     </header>
     <p class="writing-annotation-note">

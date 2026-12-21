@@ -129,6 +129,9 @@ function applyVisionDraft(text: string) {
   toast.value = '已将家庭 Vision 结果填入待核对文本，请核对修改后再确认提交；原手写稿与笔迹不会被改写。';
 }
 const firstDraftSubmitting = ref(false);
+const secondDraftSubmitting = ref(false);
+const secondDraftRequestKey = ref('');
+const secondDraftRequestId = ref('');
 const promptCollapsed = ref(false);
 const confirmOpen = ref(false);
 const confirmTextareaRef = ref<HTMLTextAreaElement | null>(null);
@@ -439,6 +442,9 @@ async function initAttempt(forceNew = false) {
   toast.value = '';
   submitError.value = '';
   firstDraftSubmitting.value = false;
+  secondDraftSubmitting.value = false;
+  secondDraftRequestKey.value = '';
+  secondDraftRequestId.value = '';
   if (draftDebounceTimer !== null) {
     clearTimeout(draftDebounceTimer);
     draftDebounceTimer = null;
@@ -814,34 +820,49 @@ function openReviewDrawer() {
 }
 
 async function submitSecondDraft() {
-  if (!attemptId.value || !secondDraftText.value.trim() || !firstDraftSubmitted.value) return;
+  const trimmed = secondDraftText.value.trim();
+  if (!attemptId.value || !trimmed || !firstDraftSubmitted.value || secondDraftSubmitting.value) return;
   const version = loadId;
-  const res = await apiRequest<EvalRes>('/api/tutor/review-draft', {
-    method: 'POST',
-    body: JSON.stringify({
-      attemptId: attemptId.value,
-      itemId: activeItemId.value,
-      questionType: activeQuestionType.value,
-      requestId: makeActionId('second-draft'),
+  const reqKey = `${attemptId.value}|${activeItemId.value}|${trimmed}`;
+  if (secondDraftRequestKey.value !== reqKey || !secondDraftRequestId.value) {
+    secondDraftRequestKey.value = reqKey;
+    secondDraftRequestId.value = makeActionId('second-draft');
+  }
+  secondDraftSubmitting.value = true;
+  try {
+    const res = await apiRequest<EvalRes>('/api/tutor/review-draft', {
+      method: 'POST',
+      body: JSON.stringify({
+        attemptId: attemptId.value,
+        itemId: activeItemId.value,
+        questionType: activeQuestionType.value,
+        requestId: secondDraftRequestId.value,
+        draftStage: 'second',
+        confirmedText: trimmed,
+        inputMode: 'typed',
+      }),
+    });
+    if (version !== loadId) return;
+    secondEval.value = res;
+    secondDraftRequestKey.value = '';
+    secondDraftRequestId.value = '';
+    trackLearning('writing.draft_saved', writingRefs(), {
+      wordCount: wordCountOf(secondDraftText.value),
+      source: 'self_edit',
       draftStage: 'second',
-      confirmedText: secondDraftText.value.trim(),
-      inputMode: 'typed',
-    }),
-  });
-  if (version !== loadId) return;
-  secondEval.value = res;
-  trackLearning('writing.draft_saved', writingRefs(), {
-    wordCount: wordCountOf(secondDraftText.value),
-    source: 'self_edit',
-    draftStage: 'second',
-  });
-  trackLearning('writing.review_feedback_applied', writingRefs(), {
-    issueCount: firstEval.value?.topIssues.length ?? 0,
-    source: 'self_edit',
-    draftStage: 'second',
-  });
-  await sceneCtl.notifyUserInteraction();
-  toast.value = '完成';
+    });
+    trackLearning('writing.review_feedback_applied', writingRefs(), {
+      issueCount: firstEval.value?.topIssues.length ?? 0,
+      source: 'self_edit',
+      draftStage: 'second',
+    });
+    await sceneCtl.notifyUserInteraction();
+    toast.value = '完成';
+  } catch {
+    toast.value = '二稿提交失败，请重试。';
+  } finally {
+    secondDraftSubmitting.value = false;
+  }
 }
 </script>
 
@@ -942,7 +963,7 @@ async function submitSecondDraft() {
             </span>
             <span class="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2 py-0.5 text-[11px] font-medium text-amber-900">
               <AlertTriangle class="h-3 w-3" />
-              {{ firstEval.aiStatus === 'verified_llm' ? 'AI 评阅' : '基础批改' }}
+              {{ firstEval.aiStatus === 'verified_llm' ? 'AI 批改' : '规则初检' }}
             </span>
           </div>
 
@@ -1183,9 +1204,10 @@ async function submitSecondDraft() {
         <button
           type="button"
           class="btn-primary"
+          :disabled="!secondDraftText.trim() || secondDraftSubmitting"
           @click="submitSecondDraft"
         >
-          提交二稿复核
+          {{ secondDraftSubmitting ? '复核中…' : '提交二稿复核' }}
         </button>
 
         <div v-if="secondEval" class="space-y-1.5 border-t border-stone-100 pt-3 text-xs">
@@ -1195,7 +1217,7 @@ async function submitSecondDraft() {
               class="rounded px-1.5 py-0.5 text-[10px] font-semibold"
               :class="secondEval.aiStatus === 'verified_llm' ? 'bg-emerald-100 text-emerald-900' : 'bg-stone-100 text-stone-700'"
             >
-              {{ secondEval.aiStatus === 'verified_llm' ? 'AI 深度批改' : '规则初检' }}
+              {{ secondEval.aiStatus === 'verified_llm' ? 'AI 批改' : '规则初检' }}
             </span>
           </div>
           <div

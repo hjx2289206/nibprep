@@ -1025,14 +1025,21 @@ async function buildReviewItem(
   const content = material?.content ?? {};
   const rawParagraphs = Array.isArray(content.paragraphs) ? content.paragraphs : [];
 
+  const allowListeningStem =
+    !isListening ||
+    !preloaded?.permissions ||
+    preloaded.permissions.subtitles ||
+    preloaded.permissions.evidence ||
+    preloaded.permissions.answer;
+
   const stemFromPayload =
     typeof payload.stem === 'string' && payload.stem.trim()
       ? payload.stem.trim()
-      : typeof payload.spokenQuestion === 'string' && payload.spokenQuestion.trim()
+      : allowListeningStem && typeof payload.spokenQuestion === 'string' && payload.spokenQuestion.trim()
         ? payload.spokenQuestion.trim()
         : '';
   let stem = stemFromPayload;
-  if (!stem && isListening && row.segmentId) {
+  if (!stem && isListening && allowListeningStem && row.segmentId) {
     const cue = preloaded
       ? preloaded.listeningCues.find(
           (c) =>
@@ -1168,7 +1175,7 @@ async function buildReviewItem(
     },
     capabilities: {
       openOriginal: Boolean(row.segmentId || row.sectionMaterialId || type === 'word_bank'),
-      intensive: Boolean(isListening && row.segmentId && paperInfo?.audioAvailable),
+      intensive: Boolean(isListening && row.segmentId && paperInfo?.audioAvailable && allowListeningStem),
       aiHint: preloaded?.permissions ? preloaded.permissions.hints : true,
       aiExplain: preloaded?.permissions ? preloaded.permissions.answer : false,
     },
@@ -1414,14 +1421,17 @@ export function registerMobileReview(app: FastifyInstance, db: DbClient): void {
     const mistakes = await loadMistakeItems(db, userId, paperInfos);
     const dueCount = words.filter((w) => w.dueAtMs <= nowMs).length;
     const mistakeCount = mistakes.filter((m) => !m.item.mastered).length;
-    const { entries } = await loadAvailableTracks(db, userId, paperInfos);
+    const examLocked = await hasInProgressExam(db, userId);
     let resume: MobileTrack | null = null;
-    let bestUpdated = '';
-    for (const entry of entries) {
-      if (entry.progressMs <= 0 || !entry.updatedAt) continue;
-      if (!bestUpdated || entry.updatedAt > bestUpdated) {
-        bestUpdated = entry.updatedAt;
-        resume = entry.track;
+    if (!examLocked) {
+      const { entries } = await loadAvailableTracks(db, userId, paperInfos);
+      let bestUpdated = '';
+      for (const entry of entries) {
+        if (entry.progressMs <= 0 || !entry.updatedAt) continue;
+        if (!bestUpdated || entry.updatedAt > bestUpdated) {
+          bestUpdated = entry.updatedAt;
+          resume = entry.track;
+        }
       }
     }
     const studyOverview = await getVocabStudyOverview(db, userId).catch(() => null);
@@ -1594,6 +1604,9 @@ export function registerMobileReview(app: FastifyInstance, db: DbClient): void {
 
   app.get('/api/mobile/tracks', async () => {
     const userId = currentUserId();
+    if (await hasInProgressExam(db, userId)) {
+      return { tracks: [] };
+    }
     const blocked = await inProgressExamPaperIds(db, userId);
     const paperInfos = await loadAllowedPaperInfos(db, blocked);
     const { tracks } = await loadAvailableTracks(db, userId, paperInfos);
@@ -1624,7 +1637,7 @@ export function registerMobileReview(app: FastifyInstance, db: DbClient): void {
     }
     const blocked = await inProgressExamPaperIds(db, userId);
     const located = await locateFormalSegment(db, segmentId);
-    if (located && blocked.has(located.paperId)) {
+    if ((located && blocked.has(located.paperId)) || (await hasInProgressExam(db, userId))) {
       return reply.code(403).send({ error: 'EXAM_IN_PROGRESS', message: '考试进行中，暂不同步该段进度。' });
     }
     const paperInfos = await loadAllowedPaperInfos(db, blocked);

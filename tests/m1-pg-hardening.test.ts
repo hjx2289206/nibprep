@@ -5,6 +5,7 @@ import { createTestDb, type DbClient } from '../server/db/database.js';
 import { rateStudyWord } from '../server/services/vocabStudy.js';
 import { initializePracticeScopeStates } from '../server/services/tutor/itemAccess.js';
 import { evaluateSubjectiveDraft } from '../server/services/ai/subjectiveGrader.js';
+import { notifyExamStarted } from '../server/services/tutor/examLock.js';
 
 describe('M1 PG hardening (RBAC owner guard & concurrent first-time vocab rating)', () => {
   let db: DbClient | undefined;
@@ -228,11 +229,13 @@ describe('M1 PG hardening (RBAC owner guard & concurrent first-time vocab rating
 
     const lockedRes = await app.inject({ url: '/api/mobile/mistakes' });
     expect(lockedRes.statusCode).toBe(200);
-    const lockedItem = lockedRes.json<{ items: Array<{ itemId: string; context: string; capabilities?: { aiExplain: boolean; aiHint: boolean } }> }>().items.find((i) => i.itemId === itemId);
+    const lockedItem = lockedRes.json<{ items: Array<{ itemId: string; stem: string; context: string; capabilities?: { aiExplain: boolean; aiHint: boolean; intensive: boolean } }> }>().items.find((i) => i.itemId === itemId);
     expect(lockedItem).toBeTruthy();
     expect(lockedItem?.context).toBe('');
+    expect(lockedItem?.stem).toBe('第 1 题');
     expect(lockedItem?.capabilities?.aiExplain).toBe(false);
     expect(lockedItem?.capabilities?.aiHint).toBe(true);
+    expect(lockedItem?.capabilities?.intensive).toBe(false);
 
     const checkLocked = await app.inject({
       method: 'POST',
@@ -490,5 +493,180 @@ describe('M1 PG hardening (RBAC owner guard & concurrent first-time vocab rating
         env: enabledEnv,
       }),
     ).rejects.toMatchObject({ statusCode: 403 });
+  });
+
+  it('D1 regressions: blocks /api/mobile/tracks during cross-paper exam, passes Chinese source to translation grader, aborts mid-inference exam start, and dedupes concurrent grading', async () => {
+    db = await createTestDb();
+    app = await buildApp({ db });
+    await app.ready();
+
+    const paper1 = 'CET4-2025-12-1';
+    const paper2 = 'CET4-2025-12-2';
+    const transItemId = `${paper1}-0T`;
+    const p1Row = await db.queryOne<{ current_paper_version: string }>(
+      `SELECT current_paper_version FROM papers WHERE paper_id = $1`,
+      [paper1],
+    );
+    const p2Row = await db.queryOne<{ current_paper_version: string }>(
+      `SELECT current_paper_version FROM papers WHERE paper_id = $1`,
+      [paper2],
+    );
+    const transPayload = await db.queryOne<{ payload_json: string }>(
+      `SELECT payload_json FROM items WHERE item_id = $1`,
+      [transItemId],
+    );
+    const chineseText = String((JSON.parse(transPayload!.payload_json) as { chinese?: string }).chinese ?? '');
+    expect(chineseText.length).toBeGreaterThan(20);
+
+    const nowIso = new Date().toISOString();
+    await db.execute(
+      `INSERT INTO attempts (attempt_id, user_id, paper_id, paper_version, exam, mode, status, started_at_ms, created_at)
+       VALUES ('att-d1-trans', 'local-learner-1', $1, $2, 'CET4', 'practice', 'in_progress', $3, $4)`,
+      [paper1, p1Row!.current_paper_version, Date.now(), nowIso],
+    );
+
+    const enabledEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      INKPREP_AI_PROVIDER: 'local',
+      INKPREP_AI_ENABLED: '1',
+      INKPREP_AI_BASE_URL: 'http://127.0.0.1:11434/v1',
+      INKPREP_AI_MODEL: 'qwen3-8b',
+      INKPREP_AI_RESIDENT_MODELS: 'qwen3-8b',
+    };
+
+    // R03 + R04: Concurrent identical requestId calls model ONLY ONCE and sends full Chinese source text.
+    let modelCalls = 0;
+    let capturedPrompt = '';
+    const transport = async (step: { messages: Array<{ content: string }>; sessionId?: string }) => {
+      modelCalls += 1;
+      capturedPrompt = String(step.messages[0]?.content ?? '');
+      expect(step.sessionId).toMatch(/^subj-[0-9a-f]{24}$/);
+      await new Promise((r) => setTimeout(r, 60));
+      return {
+        text: JSON.stringify({
+          requirementsAlignment: [
+            { requirementId: 'zh_1', label: '核心译文要点', status: 'covered', note: '译文准确覆盖核心信息。' },
+          ],
+          topIssues: [],
+          secondDraftGoal: '继续优化表达地道度。',
+        }),
+        reasoning: '',
+        toolCalls: [],
+        finishReason: 'stop',
+        usage: { inputTokens: 80, outputTokens: 50, totalTokens: 130 },
+      };
+    };
+
+    const [r1, r2] = await Promise.all([
+      evaluateSubjectiveDraft({
+        db,
+        attemptId: 'att-d1-trans',
+        mode: 'practice',
+        itemId: transItemId,
+        questionType: 'zh_en',
+        requestId: 'd1-idem-req-1',
+        confirmedText: 'Private enterprises have achieved rapid development in China.',
+        env: enabledEnv,
+        modelTransport: transport,
+      }),
+      evaluateSubjectiveDraft({
+        db,
+        attemptId: 'att-d1-trans',
+        mode: 'practice',
+        itemId: transItemId,
+        questionType: 'zh_en',
+        requestId: 'd1-idem-req-1',
+        confirmedText: 'Private enterprises have achieved rapid development in China.',
+        env: enabledEnv,
+        modelTransport: transport,
+      }),
+    ]);
+    expect(modelCalls).toBe(1);
+    expect(capturedPrompt).toContain(chineseText.slice(0, 30));
+    expect(r1.aiStatus).toBe('verified_llm');
+    expect(r2.evalId).toBe(r1.evalId);
+
+    // R04: Concurrent omitted-draftStage first drafts on a fresh attempt must NOT silently create a second draft.
+    await db.execute(
+      `INSERT INTO attempts (attempt_id, user_id, paper_id, paper_version, exam, mode, status, started_at_ms, created_at)
+       VALUES ('att-d1-race', 'local-learner-1', $1, $2, 'CET4', 'practice', 'in_progress', $3, $4)`,
+      [paper1, p1Row!.current_paper_version, Date.now(), nowIso],
+    );
+    const raceResults = await Promise.allSettled([
+      evaluateSubjectiveDraft({
+        db,
+        attemptId: 'att-d1-race',
+        mode: 'practice',
+        itemId: transItemId,
+        questionType: 'zh_en',
+        requestId: 'd1-race-req-a',
+        confirmedText: 'Draft A for concurrent test.',
+        env: enabledEnv,
+        modelTransport: transport,
+      }),
+      evaluateSubjectiveDraft({
+        db,
+        attemptId: 'att-d1-race',
+        mode: 'practice',
+        itemId: transItemId,
+        questionType: 'zh_en',
+        requestId: 'd1-race-req-b',
+        confirmedText: 'Draft B for concurrent test.',
+        env: enabledEnv,
+        modelTransport: transport,
+      }),
+    ]);
+    const fulfilled = raceResults.filter((r) => r.status === 'fulfilled');
+    const rejected = raceResults.filter((r) => r.status === 'rejected');
+    expect(fulfilled).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect((rejected[0] as PromiseRejectedResult).reason).toMatchObject({ statusCode: 409, code: 'FIRST_DRAFT_FROZEN' });
+
+    // R02: Exam started mid-inference aborts grading with 403 and writes ZERO evaluations.
+    const evalsBefore = await db.queryOne<{ c: string | number }>(
+      `SELECT COUNT(*) AS c FROM subjective_evaluations WHERE attempt_id = 'att-d1-trans'`,
+    );
+    const midInferencePromise = evaluateSubjectiveDraft({
+      db,
+      attemptId: 'att-d1-trans',
+      mode: 'practice',
+      itemId: transItemId,
+      questionType: 'zh_en',
+      requestId: 'd1-mid-exam-req',
+      draftStage: 'second',
+      confirmedText: 'Second draft submitted just before exam starts.',
+      env: enabledEnv,
+      modelTransport: async (step) => {
+        // Simulate another device starting an exam on paper2 while model is running
+        await db!.execute(
+          `INSERT INTO attempts (attempt_id, user_id, paper_id, paper_version, exam, mode, status, started_at_ms, created_at)
+           VALUES ('att-d1-live-exam', 'local-learner-1', $1, $2, 'CET4', 'exam', 'in_progress', $3, $4)`,
+          [paper2, p2Row!.current_paper_version, Date.now(), nowIso],
+        );
+        notifyExamStarted('local-learner-1');
+        expect(step.abortSignal?.aborted).toBe(true);
+        return {
+          text: JSON.stringify({
+            requirementsAlignment: [{ requirementId: 'x', label: 'x', status: 'covered', note: 'ok' }],
+            topIssues: [],
+            secondDraftGoal: 'ok',
+          }),
+          reasoning: '',
+          toolCalls: [],
+          finishReason: 'stop',
+          usage: { inputTokens: 10, outputTokens: 10, totalTokens: 20 },
+        };
+      },
+    });
+    await expect(midInferencePromise).rejects.toMatchObject({ statusCode: 403 });
+    const evalsAfter = await db.queryOne<{ c: string | number }>(
+      `SELECT COUNT(*) AS c FROM subjective_evaluations WHERE attempt_id = 'att-d1-trans'`,
+    );
+    expect(Number(evalsAfter?.c)).toBe(Number(evalsBefore?.c));
+
+    // R01: Cross-paper live exam on paper2 must ALSO block /api/mobile/tracks list globally!
+    const tracksRes = await app.inject({ url: '/api/mobile/tracks' });
+    expect(tracksRes.statusCode).toBe(200);
+    expect(tracksRes.json<{ tracks: unknown[] }>().tracks).toEqual([]);
   });
 });
