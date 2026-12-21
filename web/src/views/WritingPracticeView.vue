@@ -464,7 +464,11 @@ async function initAttempt(forceNew = false) {
   if (!activePaperId.value || !activeItemId.value) return;
 
   const key = `inkprep_write_${activePaperId.value}_${activeItemId.value}`;
-  let id = forceNew ? null : localStorage.getItem(key);
+  const routeAttemptId =
+    !forceNew && typeof route.query.attemptId === 'string' && route.query.attemptId.trim()
+      ? route.query.attemptId.trim()
+      : null;
+  let id = forceNew ? null : routeAttemptId ?? localStorage.getItem(key);
 
   if (id) {
     try {
@@ -473,6 +477,7 @@ async function initAttempt(forceNew = false) {
         subjective?: Record<string, SubjectiveHydrateEntry>;
       }>(`/api/attempts/${id}`);
       if (version !== loadId) return;
+      localStorage.setItem(key, state.attempt.attemptId);
       attemptId.value = state.attempt.attemptId;
       const sub = state.subjective?.[activeItemId.value];
       if (sub) {
@@ -586,12 +591,23 @@ function queryPaperId(): string {
   return typeof raw === 'string' ? raw.trim() : '';
 }
 
+function queryItemId(): string {
+  const raw = route.query.item;
+  return typeof raw === 'string' ? raw.trim() : '';
+}
+
 function selectByRoutePaperId(): boolean {
   const pid = queryPaperId();
-  if (!pid || !officialSubjectiveItems.value.length) return false;
+  const requestedItemId = queryItemId();
+  if ((!pid && !requestedItemId) || !officialSubjectiveItems.value.length) return false;
   const match =
-    officialSubjectiveItems.value.find((item) => item.paperId === pid && item.type === 'cet_essay') ??
-    officialSubjectiveItems.value.find((item) => item.paperId === pid);
+    (requestedItemId
+      ? officialSubjectiveItems.value.find((item) => item.itemId === requestedItemId)
+      : undefined) ??
+    (pid
+      ? officialSubjectiveItems.value.find((item) => item.paperId === pid && item.type === 'cet_essay') ??
+        officialSubjectiveItems.value.find((item) => item.paperId === pid)
+      : undefined);
   if (!match) return false;
   if (selectedMode.value !== match.itemId) selectedMode.value = match.itemId;
   return true;

@@ -449,36 +449,43 @@ export interface DueVocabStudyWord {
   sourceLabel: string;
 }
 
+export async function getRemainingDailyReviewBudget(
+  db: DbClient,
+  userId: string,
+  nowMs: number = Date.now(),
+): Promise<number> {
+  const plan = await getOrCreateStudyPlan(db, userId);
+  const todayStr = localStudyDate(new Date(nowMs));
+  const logRow = await db.queryOne<{ review_count: number | string }>(
+    `SELECT review_count FROM vocab_daily_logs WHERE user_id = $1 AND study_date = $2`,
+    [userId, todayStr],
+  );
+  const reviewDone = Number(logRow?.review_count ?? 0);
+  return Math.max(0, plan.dailyReviewLimit - reviewDone);
+}
+
 export async function listDueVocabStudyWords(
   db: DbClient,
   userId: string,
   nowMs: number = Date.now(),
+  options: { applyBudget?: boolean } = {},
 ): Promise<DueVocabStudyWord[]> {
-  const plan = await getOrCreateStudyPlan(db, userId);
-  const todayStr = localStudyDate(new Date(nowMs));
-  const [rows, logRow] = await Promise.all([
-    db.query<{
-      lemma: string;
-      book_id: string;
-      stage: number | string;
-      lapse_count: number | string;
-      mastery_status: string;
-      next_review_at: Date | string | null;
-    }>(
-      `SELECT lemma, book_id, stage, lapse_count, mastery_status, next_review_at
-         FROM vocab_word_progress
-        WHERE user_id = $1 AND mastery_status <> 'new'`,
-      [userId],
-    ),
-    db.queryOne<{ review_count: number | string }>(
-      `SELECT review_count FROM vocab_daily_logs WHERE user_id = $1 AND study_date = $2`,
-      [userId, todayStr],
-    ),
-  ]);
-
-  const reviewDone = Number(logRow?.review_count ?? 0);
-  const remainingBudget = Math.max(0, plan.dailyReviewLimit - reviewDone);
+  const applyBudget = options.applyBudget ?? true;
+  const remainingBudget = applyBudget ? await getRemainingDailyReviewBudget(db, userId, nowMs) : Number.MAX_SAFE_INTEGER;
   if (remainingBudget <= 0) return [];
+  const rows = await db.query<{
+    lemma: string;
+    book_id: string;
+    stage: number | string;
+    lapse_count: number | string;
+    mastery_status: string;
+    next_review_at: Date | string | null;
+  }>(
+    `SELECT lemma, book_id, stage, lapse_count, mastery_status, next_review_at
+       FROM vocab_word_progress
+      WHERE user_id = $1 AND mastery_status <> 'new'`,
+    [userId],
+  );
 
   const dueRows = rows
     .filter((row) => isVocabProgressDue(row, nowMs))

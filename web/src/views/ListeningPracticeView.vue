@@ -1500,11 +1500,15 @@ async function loadSelection(raw: string, forceNew = false) {
   let sessionId: string | null = null;
   let fetched: ListeningAttemptResponse[] | null = null;
   if (!forceNew) {
+    const routeAttemptId =
+      typeof route.query.attemptId === 'string' && route.query.attemptId.trim()
+        ? route.query.attemptId.trim()
+        : null;
     const scoped = readScopedAttempts();
     const covering = [...scoped]
       .reverse()
       .find((entry) => selectedSegmentIds.every((id) => entry.segmentIds.includes(id)));
-    sessionId = covering?.attemptId ?? null;
+    sessionId = routeAttemptId ?? covering?.attemptId ?? null;
     // Legacy single-key storage only applies when no scope map exists yet.
     if (!sessionId && scoped.length === 0) {
       sessionId = localStorage.getItem(paperKey) ?? localStorage.getItem(legacyKey);
@@ -1512,6 +1516,7 @@ async function loadSelection(raw: string, forceNew = false) {
     if (sessionId) {
       try {
         fetched = await fetchSegments(sessionId);
+        if (routeAttemptId) writeScopedAttempt(selectedSegmentIds, sessionId);
       } catch {
         sessionId = null;
       }

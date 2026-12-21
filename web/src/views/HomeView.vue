@@ -78,8 +78,9 @@ function progressForPaper(paperId: string): PaperProgressSummary | null {
 }
 
 function resumeRouteForTarget(paperId: string, target: PaperResumeTarget) {
+  const attemptQuery = target.attemptId ? { attemptId: target.attemptId } : {};
   if (target.type === 'word_bank') {
-    return { path: '/slots', query: { paperId, item: target.itemId } };
+    return { path: '/slots', query: { paperId, item: target.itemId, ...attemptQuery } };
   }
   if (target.type === 'paragraph_match') {
     return {
@@ -87,6 +88,7 @@ function resumeRouteForTarget(paperId: string, target: PaperResumeTarget) {
       query: {
         ...(target.materialId ? { fixture: `${paperId}|${target.materialId}` } : {}),
         item: target.itemId,
+        ...attemptQuery,
       },
     };
   }
@@ -96,17 +98,19 @@ function resumeRouteForTarget(paperId: string, target: PaperResumeTarget) {
       query: {
         ...(target.segmentId ? { fixture: `${paperId}|${target.segmentId}` } : {}),
         item: target.itemId,
+        ...attemptQuery,
       },
     };
   }
   if (target.type === 'cet_essay' || target.type === 'zh_en' || target.type === 'essay' || target.type === 'translation') {
-    return { path: '/writing', query: { paperId } };
+    return { path: '/writing', query: { paperId, item: target.itemId, ...attemptQuery } };
   }
   return {
     path: '/practice',
     query: {
       ...(target.materialId ? { fixture: `${paperId}|${target.materialId}` } : {}),
       item: target.itemId,
+      ...attemptQuery,
     },
   };
 }

@@ -1545,8 +1545,11 @@ html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer) :is(.
   min-height: 0;
 }
 .app-frame.is-paper-viewport .paper-page[data-paper-ink-space="line_100"] .paper-page__sheet--writing {
-  height: auto;
+  flex: 0 1 var(--paper-writing-height);
+  height: var(--paper-writing-height);
+  max-height: 100%;
   min-height: 0;
+  overflow: auto;
 }
 .app-frame.nav-embedded .app-main > .paper-shell > .paper-bar {
   padding-left: 5.5rem;

@@ -337,27 +337,71 @@ async function startAttempt() {
       ? data.value?.wordBank.paperId
       : data.value?.paragraphOrder.paperId);
     if (!paperId) return;
-    const created = await apiRequest<{ attemptId: string }>('/api/attempts', {
-      method: 'POST',
-      body: JSON.stringify({
-        paperId,
-        mode: 'practice',
-        exam: mode.value === 'order' ? 'NETEM1' : 'CET4',
-        ...(bank?.materialId ? { scope: { materialId: bank.materialId } } : {}),
-      }),
-    });
-    if (current !== generation) return;
-    attemptId.value = created.attemptId;
-    slotValues.value = {};
+    const storageKey = `inkprep_slots_${paperId}_${bank?.materialId ?? mode.value}`;
+    const routeAttemptId =
+      typeof route.query.attemptId === 'string' && route.query.attemptId.trim()
+        ? route.query.attemptId.trim()
+        : null;
+    const routeItemId =
+      typeof route.query.item === 'string' && route.query.item.trim()
+        ? route.query.item.trim()
+        : '';
+
+    let resolvedAttemptId: string | null = routeAttemptId ?? localStorage.getItem(storageKey);
+    const restoredValues: Record<string, string> = {};
+    if (resolvedAttemptId) {
+      try {
+        const res = await apiRequest<{
+          attempt?: { attemptId: string; paperId?: string };
+          questions?: Array<{ itemId: string; draftAnswer?: string | null }>;
+        }>(`/api/attempts/${encodeURIComponent(resolvedAttemptId)}`);
+        if (current !== generation) return;
+        if (res.attempt?.paperId && res.attempt.paperId !== paperId) {
+          resolvedAttemptId = null;
+        } else {
+          for (const q of res.questions ?? []) {
+            if (typeof q.draftAnswer === 'string' && q.draftAnswer.trim()) {
+              restoredValues[q.itemId] = q.draftAnswer.trim();
+            }
+          }
+          localStorage.setItem(storageKey, resolvedAttemptId);
+        }
+      } catch {
+        resolvedAttemptId = null;
+      }
+    }
+
+    if (!resolvedAttemptId) {
+      const created = await apiRequest<{ attemptId: string }>('/api/attempts', {
+        method: 'POST',
+        body: JSON.stringify({
+          paperId,
+          mode: 'practice',
+          exam: mode.value === 'order' ? 'NETEM1' : 'CET4',
+          ...(bank?.materialId ? { scope: { materialId: bank.materialId } } : {}),
+        }),
+      });
+      if (current !== generation) return;
+      resolvedAttemptId = created.attemptId;
+      localStorage.setItem(storageKey, resolvedAttemptId);
+    }
+
+    attemptId.value = resolvedAttemptId;
+    slotValues.value = restoredValues;
     slotHints.value = {};
     checkResult.value = null;
     nonListeningDiag.value = null;
+    const matchedBlank =
+      isOfficial.value && bank && routeItemId
+        ? bank.blanks.find((b) => b.id === routeItemId)?.id
+        : undefined;
     activeSlotId.value =
-      isOfficial.value && bank
+      matchedBlank ??
+      (isOfficial.value && bank
         ? bank.blanks[0]?.id ?? ''
         : mode.value === 'word_bank'
           ? currentBlanks.value[0]?.id ?? ''
-          : data.value?.paragraphOrder.movableSlots[0]?.slotId ?? '';
+          : data.value?.paragraphOrder.movableSlots[0]?.slotId ?? '');
     void nextTick().then(() => tryConsumeQueuedSlotScene());
   } catch (err) {
     if (current !== generation) return;

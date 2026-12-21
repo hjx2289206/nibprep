@@ -567,11 +567,18 @@ async function loadOrStartAttempt(sel: string, forceNew = false, preferredItemId
   const { paperId, materialId } = parseTarget(sel);
   const matQuery = materialId ? `?materialId=${encodeURIComponent(materialId)}` : '';
 
-  let attemptId: string | null = forceNew ? null : localStorage.getItem(storageKey(sel));
+  const routeAttemptId =
+    !forceNew && typeof route.query.attemptId === 'string' && route.query.attemptId.trim()
+      ? route.query.attemptId.trim()
+      : null;
+  let attemptId: string | null = forceNew
+    ? null
+    : routeAttemptId ?? localStorage.getItem(storageKey(sel));
   if (attemptId) {
     try {
       const restored = await apiRequest<AttemptResponse>(`/api/attempts/${attemptId}${matQuery}`);
       if (seq !== loadSeq) return;
+      localStorage.setItem(storageKey(sel), attemptId);
       const underlines = await readLocalUnderlines(attemptId, seq);
       if (!underlines || seq !== loadSeq) return;
       commitAttempt(sel, restored, underlines, preferredItemId);

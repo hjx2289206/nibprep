@@ -669,4 +669,121 @@ describe('M1 PG hardening (RBAC owner guard & concurrent first-time vocab rating
     expect(tracksRes.statusCode).toBe(200);
     expect(tracksRes.json<{ tracks: unknown[] }>().tracks).toEqual([]);
   });
+
+  it('D2 regressions: deduplicates multi-sense saved lemmas, enforces dailyReviewLimit across saved+wordbook, zeroes dueCount in live exam, and syncs bookshelf mistakes with mastery + submitted exams', async () => {
+    db = await createTestDb();
+    app = await buildApp({ db });
+    await app.ready();
+
+    const userId = 'local-learner-1';
+    const paper1 = 'CET4-2025-12-1';
+    const paper2 = 'CET4-2025-12-2';
+    const p1Row = await db.queryOne<{ current_paper_version: string }>(
+      `SELECT current_paper_version FROM papers WHERE paper_id = $1`,
+      [paper1],
+    );
+    const p2Row = await db.queryOne<{ current_paper_version: string }>(
+      `SELECT current_paper_version FROM papers WHERE paper_id = $1`,
+      [paper2],
+    );
+    const nowIso = new Date().toISOString();
+    const pastIso = new Date(Date.now() - 3600_000).toISOString();
+
+    // R05: Two saved senses of the SAME lemma ('abandon') + 1 wordbook word ('accomplish') -> strictly 2 unique lemmas!
+    await db.execute(
+      `INSERT INTO vocab_entries (vocab_id, user_id, lemma, sense_key, phonetic, pos, meaning_zh, status, created_at, updated_at)
+       VALUES
+         ('voc-d2-1a', $1, 'abandon', 'abandon.v.1', '/əˈbændən/', 'v.', '放弃', 'active', $2, $2),
+         ('voc-d2-1b', $1, 'abandon', 'abandon.n.2', '/əˈbændən/', 'n.', '放任', 'active', $2, $2)`,
+      [userId, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO vocab_contexts (context_id, vocab_id, surface_form, sentence, paper_id, item_id, created_at)
+       VALUES
+         ('ctx-d2-1a', 'voc-d2-1a', 'abandon', 'Never abandon hope.', $1, $2, $3),
+         ('ctx-d2-1b', 'voc-d2-1b', 'abandon', 'With wild abandon.', $1, $2, $3)`,
+      [paper1, `${paper1}-46`, nowIso],
+    );
+    await db.execute(
+      `INSERT INTO vocab_word_progress
+         (user_id, lemma, book_id, stage, ease_factor, interval_days, repetitions, lapse_count, review_count, mastery_status, next_review_at, updated_at)
+       VALUES
+         ($1, 'accomplish', 'cet4_core_high_freq', 1, 2.5, 1, 1, 0, 1, 'reviewing', $2, $3)`,
+      [userId, pastIso, nowIso],
+    );
+
+    const wordsBeforeCap = (await app.inject({ url: '/api/mobile/words' })).json<{
+      words: Array<{ word: string; dueAtMs: number }>;
+    }>().words;
+    const todayBeforeCap = (await app.inject({ url: '/api/mobile/today' })).json<{ dueCount: number }>();
+    expect(todayBeforeCap.dueCount).toBe(2);
+    expect(wordsBeforeCap.filter((w) => w.dueAtMs <= Date.now()).map((w) => w.word).sort()).toEqual([
+      'abandon',
+      'accomplish',
+    ]);
+
+    // Exhaust dailyReviewLimit (80/80) -> BOTH saved and wordbook due cards drop to 0!
+    const todayDate = new Date();
+    const localDateStr = `${todayDate.getFullYear()}-${String(todayDate.getMonth() + 1).padStart(2, '0')}-${String(todayDate.getDate()).padStart(2, '0')}`;
+    await db.execute(
+      `INSERT INTO vocab_daily_logs (user_id, study_date, new_count, review_count, known_count, hard_count, again_count, updated_at)
+       VALUES ($1, $2, 0, 80, 80, 0, 0, $3)
+       ON CONFLICT (user_id, study_date) DO UPDATE SET review_count = 80`,
+      [userId, localDateStr, nowIso],
+    );
+    const todayAtCap = (await app.inject({ url: '/api/mobile/today' })).json<{ dueCount: number }>();
+    const wordsAtCap = (await app.inject({ url: '/api/mobile/words' })).json<{
+      words: Array<{ word: string; dueAtMs: number }>;
+    }>().words;
+    expect(todayAtCap.dueCount).toBe(0);
+    expect(wordsAtCap.filter((w) => w.dueAtMs <= Date.now())).toHaveLength(0);
+
+    // Restore budget, then verify R06 (submitted exam mistake + mastery sync) & R08 (resume attemptId)
+    await db.execute(`UPDATE vocab_daily_logs SET review_count = 0 WHERE user_id = $1`, [userId]);
+    await db.execute(
+      `INSERT INTO attempts (attempt_id, user_id, paper_id, paper_version, exam, mode, status, started_at_ms, submitted_at, frozen_snapshot_json, created_at)
+       VALUES ('att-d2-exam-sub', $1, $2, $3, 'CET4', 'exam', 'submitted', $4, $5, $6, $5)`,
+      [
+        userId,
+        paper1,
+        p1Row!.current_paper_version,
+        Date.now() - 5000,
+        nowIso,
+        JSON.stringify({
+          submittedAt: nowIso,
+          review: [{ no: 46, correct: 'A', chosen: 'B' }],
+          answers: [{ itemId: `${paper1}-46`, answer: 'B', text: null }],
+        }),
+      ],
+    );
+
+    const prog1 = (await app.inject({ url: '/api/learning/paper-progress' })).json<{
+      papers: Array<{ paperId: string; mistakeCount: number; totalItems: number; answeredItems: number }>;
+    }>().papers.find((p) => p.paperId === paper1)!;
+    expect(prog1.mistakeCount).toBe(1);
+    expect(prog1.answeredItems).toBe(1);
+
+    // Mark mastered via /api/mobile/mistakes/:itemId/master -> bookshelf mistakeCount MUST drop to 0!
+    const masterRes = await app.inject({
+      method: 'POST',
+      url: `/api/mobile/mistakes/${encodeURIComponent(`${paper1}-46`)}/master`,
+      payload: { mastered: true },
+    });
+    expect(masterRes.statusCode).toBe(200);
+    const prog2 = (await app.inject({ url: '/api/learning/paper-progress' })).json<{
+      papers: Array<{ paperId: string; mistakeCount: number }>;
+    }>().papers.find((p) => p.paperId === paper1)!;
+    expect(prog2.mistakeCount).toBe(0);
+
+    // R05: Live exam on paper2 zeroes dueCount & /api/mobile/words globally
+    await db.execute(
+      `INSERT INTO attempts (attempt_id, user_id, paper_id, paper_version, exam, mode, status, started_at_ms, created_at)
+       VALUES ('att-d2-live-exam', $1, $2, $3, 'CET4', 'exam', 'in_progress', $4, $5)`,
+      [userId, paper2, p2Row!.current_paper_version, Date.now(), nowIso],
+    );
+    const todayExam = (await app.inject({ url: '/api/mobile/today' })).json<{ dueCount: number }>();
+    const wordsExam = (await app.inject({ url: '/api/mobile/words' })).json<{ words: unknown[] }>();
+    expect(todayExam.dueCount).toBe(0);
+    expect(wordsExam.words).toEqual([]);
+  });
 });

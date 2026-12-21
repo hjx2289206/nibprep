@@ -1,4 +1,6 @@
 export interface PaperResumeTarget {
+  attemptId: string;
+  paperVersion: string;
   itemId: string;
   type: string;
   printedNo: number | null;

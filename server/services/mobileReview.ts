@@ -1,4 +1,9 @@
-import { getVocabStudyOverview, listDueVocabStudyWords, rateStudyWord } from './vocabStudy.js';
+import {
+  getRemainingDailyReviewBudget,
+  getVocabStudyOverview,
+  listDueVocabStudyWords,
+  rateStudyWord,
+} from './vocabStudy.js';
 import { assertExamLockedError, hasInProgressExam } from './tutor/examLock.js';
 import { evaluateItemPermissions } from './tutor/itemAccess.js';
 import { currentUserId } from '../auth/identity.js';
@@ -237,6 +242,11 @@ async function loadReviewWords(
   userId: string,
   nowMs: number = Date.now(),
 ): Promise<ReviewWord[]> {
+  // Global exam lock: during any live exam, surface 0 due review cards so today.dueCount
+  // and /api/mobile/words match the 403 rating lock consistently across devices.
+  if (await hasInProgressExam(db, userId)) {
+    return [];
+  }
   const blocked = await inProgressExamPaperIds(db, userId);
   const paperInfos = await loadAllowedPaperInfos(db, blocked);
   const contextsByVocab = await loadFormalVocabContexts(db, userId, paperInfos);
@@ -391,7 +401,8 @@ async function loadReviewWords(
     const sourceLabel = primaryPrinted
       ? `${paperInfo?.label ?? primary.paperId} · 第 ${primaryPrinted} 题`
       : (paperInfo?.label ?? primary.paperId);
-    const lemmaLower = String(entry.lemma ?? '').toLowerCase();
+    const lemmaLower = String(entry.lemma ?? '').trim().toLowerCase();
+    if (!lemmaLower || seenLemmas.has(lemmaLower)) continue;
     seenLemmas.add(lemmaLower);
     const state = progressByLemma.get(lemmaLower) ?? states.get(vocabId);
     const word: ReviewWord = {
@@ -413,32 +424,33 @@ async function loadReviewWords(
 
   // Merge due wordbook study words (deduplicated by lemma) so mobile /words queue
   // and /api/mobile/today dueCount share the exact same authoritative due set.
-  if (blocked.size === 0) {
-    const dueStudyWords = await listDueVocabStudyWords(db, userId, nowMs).catch(() => []);
-    let studyOrder = entries.length;
-    for (const item of dueStudyWords) {
-      const lemmaLower = item.lemma.toLowerCase();
-      if (seenLemmas.has(lemmaLower)) continue;
-      seenLemmas.add(lemmaLower);
-      words.push({
-        word: {
-          vocabId: `study:${lemmaLower}`,
-          word: item.lemma,
-          meaning: item.meaningZh,
-          sentence: item.sentence,
-          stage: item.stage,
-          lapseCount: item.lapseCount,
-          dueAtMs: item.dueAtMs,
-          audio: null,
-          phonetic: item.phonetic,
-          pos: item.pos,
-          sourceLabel: item.sourceLabel,
-          sources: [],
-        },
-        isNew: false,
-        order: studyOrder++,
-      });
-    }
+  const [dueStudyWords, remainingBudget] = await Promise.all([
+    listDueVocabStudyWords(db, userId, nowMs, { applyBudget: false }),
+    getRemainingDailyReviewBudget(db, userId, nowMs),
+  ]);
+  let studyOrder = entries.length;
+  for (const item of dueStudyWords) {
+    const lemmaLower = item.lemma.toLowerCase();
+    if (seenLemmas.has(lemmaLower)) continue;
+    seenLemmas.add(lemmaLower);
+    words.push({
+      word: {
+        vocabId: `study:${lemmaLower}`,
+        word: item.lemma,
+        meaning: item.meaningZh,
+        sentence: item.sentence,
+        stage: item.stage,
+        lapseCount: item.lapseCount,
+        dueAtMs: item.dueAtMs,
+        audio: null,
+        phonetic: item.phonetic,
+        pos: item.pos,
+        sourceLabel: item.sourceLabel,
+        sources: [],
+      },
+      isNew: false,
+      order: studyOrder++,
+    });
   }
 
   const bucket = (item: { word: ReviewWord; isNew: boolean }) => {
@@ -456,7 +468,19 @@ async function loadReviewWords(
     if (a.word.dueAtMs !== b.word.dueAtMs) return a.word.dueAtMs - b.word.dueAtMs;
     return a.order - b.order;
   });
-  return words.map((w) => w.word);
+
+  // Apply daily review budget uniformly AFTER merging and deduplicating saved + wordbook words.
+  // Non-due future saved words remain visible in 词表 browsing, while due items are strictly bounded.
+  const out: ReviewWord[] = [];
+  let dueKept = 0;
+  for (const entry of words) {
+    if (entry.word.dueAtMs <= nowMs) {
+      if (dueKept >= remainingBudget) continue;
+      dueKept += 1;
+    }
+    out.push(entry.word);
+  }
+  return out;
 }
 
 async function loadSegmentProgressMap(
@@ -1406,6 +1430,21 @@ function registerUnsureRoutes(app: FastifyInstance, db: DbClient): void {
       return { itemId: qid, unsure };
     });
   });
+}
+
+export async function loadUnmasteredMistakeCountsByPaper(
+  db: DbClient,
+  userId: string,
+): Promise<Map<string, number>> {
+  const blocked = await inProgressExamPaperIds(db, userId);
+  const paperInfos = await loadAllowedPaperInfos(db, blocked);
+  const candidates = await loadMistakeItems(db, userId, paperInfos);
+  const counts = new Map<string, number>();
+  for (const c of candidates) {
+    if (c.item.mastered) continue;
+    counts.set(c.item.paperId, (counts.get(c.item.paperId) ?? 0) + 1);
+  }
+  return counts;
 }
 
 export function registerMobileReview(app: FastifyInstance, db: DbClient): void {
