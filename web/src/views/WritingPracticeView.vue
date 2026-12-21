@@ -1189,20 +1189,34 @@ async function submitSecondDraft() {
         </button>
 
         <div v-if="secondEval" class="space-y-1.5 border-t border-stone-100 pt-3 text-xs">
-          <div class="font-semibold text-stone-900">二稿复核结果</div>
+          <div class="flex items-center justify-between gap-2">
+            <span class="font-semibold text-stone-900">二稿复核结果</span>
+            <span
+              class="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+              :class="secondEval.aiStatus === 'verified_llm' ? 'bg-emerald-100 text-emerald-900' : 'bg-stone-100 text-stone-700'"
+            >
+              {{ secondEval.aiStatus === 'verified_llm' ? 'AI 深度批改' : '规则初检' }}
+            </span>
+          </div>
           <div
             v-for="req in secondEval.requirementsAlignment"
             :key="req.requirementId"
-            class="flex items-center justify-between rounded bg-paper px-2.5 py-1.5"
+            class="rounded bg-paper px-2.5 py-1.5"
           >
-            <span>{{ req.label }}</span>
-            <span
-              class="rounded px-1.5 py-0.5 text-[10px] font-semibold"
-              :class="req.status === 'covered' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'"
-            >
-              {{ req.status === 'covered' ? '已覆盖' : req.status === 'missing' ? '有遗漏' : '待核对' }}
-            </span>
+            <div class="flex items-center justify-between gap-2">
+              <span>{{ req.label }}</span>
+              <span
+                class="rounded px-1.5 py-0.5 text-[10px] font-semibold"
+                :class="req.status === 'covered' ? 'bg-emerald-100 text-emerald-900' : 'bg-amber-100 text-amber-900'"
+              >
+                {{ req.status === 'covered' ? '已覆盖' : req.status === 'missing' ? '有遗漏' : '待核对' }}
+              </span>
+            </div>
+            <p v-if="req.note" class="mt-0.5 text-stone-600">{{ req.note }}</p>
           </div>
+          <p v-if="secondEval.secondDraftGoal" class="text-stone-600">
+            下一步建议：{{ secondEval.secondDraftGoal }}
+          </p>
         </div>
       </section>
     </div>

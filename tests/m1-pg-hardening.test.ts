@@ -4,6 +4,7 @@ import { buildApp } from '../server/app.js';
 import { createTestDb, type DbClient } from '../server/db/database.js';
 import { rateStudyWord } from '../server/services/vocabStudy.js';
 import { initializePracticeScopeStates } from '../server/services/tutor/itemAccess.js';
+import { evaluateSubjectiveDraft } from '../server/services/ai/subjectiveGrader.js';
 
 describe('M1 PG hardening (RBAC owner guard & concurrent first-time vocab rating)', () => {
   let db: DbClient | undefined;
@@ -379,5 +380,115 @@ describe('M1 PG hardening (RBAC owner guard & concurrent first-time vocab rating
     expect(target!.lastActivity?.itemId).toBe(`${paperId}-47`);
     expect(target!.lastActivity?.printedNo).toBe(47);
     expect(target!.lastActivity?.materialId).toBeTruthy();
+  });
+
+  it('routes CET-4 writing/translation grading through unified modelTransport with clean fallback and exam lock', async () => {
+    db = await createTestDb();
+    app = await buildApp({ db });
+    await app.ready();
+
+    const paperId = 'CET4-2025-12-1';
+    const essayRow = await db.queryOne<{ item_id: string; paper_version: string }>(
+      `SELECT i.item_id, p.current_paper_version AS paper_version
+         FROM items i
+         JOIN papers p ON p.paper_id = i.paper_id
+        WHERE i.paper_id = $1 AND i.type = 'cet_essay'
+        LIMIT 1`,
+      [paperId],
+    );
+    expect(essayRow).toBeTruthy();
+    const nowIso = new Date().toISOString();
+    await db.execute(
+      `INSERT INTO attempts (attempt_id, user_id, paper_id, paper_version, exam, mode, status, started_at_ms, created_at)
+       VALUES ('att-write-c3', 'local-learner-1', $1, $2, 'CET4', 'practice', 'in_progress', $3, $4)`,
+      [paperId, essayRow!.paper_version, Date.now(), nowIso],
+    );
+
+    const enabledEnv: NodeJS.ProcessEnv = {
+      ...process.env,
+      INKPREP_AI_PROVIDER: 'local',
+      INKPREP_AI_ENABLED: '1',
+      INKPREP_AI_BASE_URL: 'http://127.0.0.1:11434/v1',
+      INKPREP_AI_MODEL: 'qwen3-8b',
+      INKPREP_AI_RESIDENT_MODELS: 'qwen3-8b',
+    };
+
+    const capturedPrompts: string[] = [];
+    const first = await evaluateSubjectiveDraft({
+      db,
+      attemptId: 'att-write-c3',
+      mode: 'practice',
+      itemId: essayRow!.item_id,
+      questionType: 'cet_essay',
+      requestId: 'c3-write-req-1',
+      draftStage: 'first',
+      confirmedText: 'I suggest organizing an English drama club to enrich campus life and help students practice speaking.',
+      env: enabledEnv,
+      modelTransport: async (step) => {
+        capturedPrompts.push(String(step.messages[0]?.content ?? ''));
+        return {
+          text: JSON.stringify({
+            requirementsAlignment: [
+              { requirementId: 'task_1', label: '提出活动建议', status: 'covered', note: '已明确提出英语戏剧社建议。' },
+            ],
+            topIssues: [
+              {
+                originalSentence: 'I suggest organizing an English drama club to enrich campus life.',
+                minimalEdit: 'I propose launching a weekly English drama club to enrich students’ campus life.',
+                reasonZh: '补充频率与对象细节，四级作文内容更具体。',
+              },
+            ],
+            secondDraftGoal: '二稿请补充两段具体论证并满足 120 词要求。',
+          }),
+          reasoning: '',
+          toolCalls: [],
+          finishReason: 'stop',
+          usage: { inputTokens: 120, outputTokens: 90, totalTokens: 210 },
+        };
+      },
+    });
+    expect(first.aiStatus).toBe('verified_llm');
+    expect(first.fallbackReason).toBeUndefined();
+    expect(first.topIssues[0]?.minimalEdit).toContain('weekly English drama club');
+
+    // Second draft receives frozen first draft context and gracefully falls back if model errors.
+    const second = await evaluateSubjectiveDraft({
+      db,
+      attemptId: 'att-write-c3',
+      mode: 'practice',
+      itemId: essayRow!.item_id,
+      questionType: 'cet_essay',
+      requestId: 'c3-write-req-2',
+      draftStage: 'second',
+      confirmedText: 'I propose launching a weekly English drama club to enrich students campus life and help students relax after class.',
+      env: enabledEnv,
+      modelTransport: async (step) => {
+        capturedPrompts.push(String(step.messages[0]?.content ?? ''));
+        throw new Error('upstream provider error');
+      },
+    });
+    expect(second.aiStatus).toBe('fallback_unverified');
+    expect(second.fallbackReason).toBe('provider_error');
+    expect(capturedPrompts[1]).toContain('<first_draft>');
+
+    // Live exam on the same user blocks subjective AI grading globally.
+    await db.execute(
+      `INSERT INTO attempts (attempt_id, user_id, paper_id, paper_version, exam, mode, status, started_at_ms, created_at)
+       VALUES ('att-exam-block-c3', 'local-learner-1', $1, $2, 'CET4', 'exam', 'in_progress', $3, $4)`,
+      [paperId, essayRow!.paper_version, Date.now(), nowIso],
+    );
+    await expect(
+      evaluateSubjectiveDraft({
+        db,
+        attemptId: 'att-write-c3',
+        mode: 'practice',
+        itemId: essayRow!.item_id,
+        questionType: 'cet_essay',
+        requestId: 'c3-write-req-3',
+        draftStage: 'second',
+        confirmedText: 'Another revision during exam.',
+        env: enabledEnv,
+      }),
+    ).rejects.toMatchObject({ statusCode: 403 });
   });
 });
