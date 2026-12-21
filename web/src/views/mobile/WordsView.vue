@@ -26,8 +26,8 @@ import { LEARNING_EVENT_TYPE } from '@shared/learning/events';
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false });
 
 const STAGE_LABELS = ['新词 / 重学', '初识', '巩固', '熟悉', '牢记', '已掌握'] as const;
-// Stage 0 is re-learning (reappears in this session, then next day); stages 1..5 use fixed days.
-const STAGE_INTERVAL_DAYS = [0, 1, 3, 7, 15, 30] as const;
+// Unified SRS preview labels matching computeNextWordSrs().
+const STAGE_INTERVAL_LABELS = ['10 分钟后', '1 天后', '4 天后', '9 天后', '20+ 天后', '30+ 天后'] as const;
 
 type Mode = 'due' | 'error' | 'list' | 'single';
 
@@ -85,13 +85,12 @@ function displayPhonetic(raw: string) {
 
 const knownPreview = computed(() => {
   const stage = current.value?.stage ?? 0;
-  return `${STAGE_INTERVAL_DAYS[Math.min(5, stage + 1)]} 天后`;
+  return STAGE_INTERVAL_LABELS[Math.min(5, stage + 1)];
 });
 
 const hardPreview = computed(() => {
   const stage = current.value?.stage ?? 0;
-  if (stage >= 2) return `${STAGE_INTERVAL_DAYS[stage - 1]} 天后`;
-  return '1 天后';
+  return stage >= 2 ? '1 天后' : '12 小时后';
 });
 
 const frontPhonetic = computed(

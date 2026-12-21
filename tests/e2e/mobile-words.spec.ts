@@ -239,11 +239,12 @@ test.describe('Mobile Today & Words E2E (round 6, 390x844)', () => {
       await flash.getByRole('button', { name: '点击返回正面' }).click();
       await expect(flash.getByRole('button', { name: '点击翻面看释义' })).toBeVisible();
 
-      // 不认识: stage drops to 0 / lapse +1 and the same card reappears only after 3 cards.
+      // 不认识: unified SRS sets stage=1 / lapse +1 / 10min cross-session interval and reappears after 3 cards.
       const againResult = await rateWord(page, 'again');
-      expect(againResult.stage).toBe(0);
+      expect(againResult.stage).toBe(1);
       expect(againResult.lapseCount).toBe(1);
-      expect(againResult.dueAtMs).toBeLessThanOrEqual(Date.now());
+      expect(againResult.dueAtMs).toBeGreaterThan(Date.now());
+      expect(againResult.dueAtMs).toBeLessThanOrEqual(Date.now() + 11 * 60_000);
       await expect(page.getByRole('status')).toContainText('3 张卡后');
       await expect(page.locator('[data-testid="words-progress"]')).toHaveText('0 / 4');
       await expect(flash).not.toHaveAttribute('data-word', firstWord!);
@@ -263,17 +264,17 @@ test.describe('Mobile Today & Words E2E (round 6, 390x844)', () => {
       await expect(page.locator('[data-testid="words-progress"]')).toHaveText('3 / 4');
 
       const finalResult = await rateWord(page, 'known');
-      expect(finalResult.stage).toBe(1);
+      expect(finalResult.stage).toBe(2);
       expect(finalResult.lapseCount).toBe(1);
       await expect(page.locator('[data-testid="words-progress"]')).toHaveText('4 / 4');
       await expect(page.getByTestId('words-empty')).toContainText('今日待复习已完成');
 
       const wordsAfter = await fetchMobileWords(backend);
       const forgotten = wordsAfter.find((word) => word.word === firstWord);
-      expect(forgotten?.stage).toBe(1);
+      expect(forgotten?.stage).toBe(2);
       expect(forgotten?.lapseCount).toBe(1);
       expect(forgotten?.dueAtMs).toBeGreaterThan(Date.now());
-      expect(wordsAfter.filter((word) => word.stage === 1)).toHaveLength(4);
+      expect(wordsAfter.filter((word) => word.stage >= 1)).toHaveLength(4);
       const today = await injectJson<TodaySummary>(backend.app, { url: '/api/mobile/today' });
       expect(today.dueCount).toBe(0);
 
@@ -284,16 +285,16 @@ test.describe('Mobile Today & Words E2E (round 6, 390x844)', () => {
       // 易错 filter surfaces only the forgotten word with its lapse count.
       await page.getByRole('button', { name: '易错', exact: true }).click();
       await expect(flash).toHaveAttribute('data-word', firstWord!);
-      await expect(page.locator('.mobile-stage-chip')).toContainText('阶段 1/5');
+      await expect(page.locator('.mobile-stage-chip')).toContainText('阶段 2/5');
       await expect(page.locator('[data-testid="words-progress"]')).toHaveText('0 / 1');
       await flash.getByRole('button', { name: '点击翻面看释义' }).click();
       await expect(page.getByTestId('word-meta')).toContainText('已忘 1 次');
       const secondAgain = await rateWord(page, 'again');
-      expect(secondAgain.stage).toBe(0);
+      expect(secondAgain.stage).toBe(1);
       expect(secondAgain.lapseCount).toBe(2);
       await flash.getByRole('button', { name: '点击翻面看释义' }).click();
       await expect(page.getByTestId('word-meta')).toContainText('已忘 2 次');
-      await expect(page.locator('.mobile-stage-chip')).toContainText('阶段 0/5');
+      await expect(page.locator('.mobile-stage-chip')).toContainText('阶段 1/5');
       const finalWords = await fetchMobileWords(backend);
       expect(finalWords.find((word) => word.word === firstWord)?.lapseCount).toBe(2);
     } finally {
@@ -380,14 +381,14 @@ test.describe('Mobile Today & Words E2E (round 6, 390x844)', () => {
       await lookupPanel.getByRole('button', { name: '收起' }).click();
       await expect(lookupPanel).toBeHidden();
 
-      // 6-stage Leitner-Lite progression: 0 -> 1 (1d) -> 2 (3d) -> 3 (7d) -> 4 (15d) -> 5 (30d) -> 5 (30d).
+      // Unified SRS progression: 0 -> 1 (1d) -> 2 (4d) -> 3 (9d) -> 4 (20+d) -> 5 (30+d) -> 5 (30+d).
       const knownSteps = [
-        { currentStage: 0, preview: '1 天后', nextStage: 1, label: '初识' },
-        { currentStage: 1, preview: '3 天后', nextStage: 2, label: '巩固' },
-        { currentStage: 2, preview: '7 天后', nextStage: 3, label: '熟悉' },
-        { currentStage: 3, preview: '15 天后', nextStage: 4, label: '牢记' },
-        { currentStage: 4, preview: '30 天后', nextStage: 5, label: '已掌握' },
-        { currentStage: 5, preview: '30 天后', nextStage: 5, label: '已掌握' },
+        { currentStage: 0, preview: '1 天后', nextStage: 1, label: '初识', minDays: 0.9 },
+        { currentStage: 1, preview: '4 天后', nextStage: 2, label: '巩固', minDays: 3.9 },
+        { currentStage: 2, preview: '9 天后', nextStage: 3, label: '熟悉', minDays: 8.9 },
+        { currentStage: 3, preview: '20+ 天后', nextStage: 4, label: '牢记', minDays: 14 },
+        { currentStage: 4, preview: '30+ 天后', nextStage: 5, label: '已掌握', minDays: 29 },
+        { currentStage: 5, preview: '30+ 天后', nextStage: 5, label: '已掌握', minDays: 29 },
       ];
       for (const step of knownSteps) {
         if (step.currentStage !== 0) {
@@ -400,22 +401,20 @@ test.describe('Mobile Today & Words E2E (round 6, 390x844)', () => {
         ).toHaveText(step.preview);
         const result = await rateWord(page, 'known');
         expect(result.stage).toBe(step.nextStage);
-        expect(result.dueAtMs - Date.now()).toBeGreaterThan(step.preview.startsWith('30')
-          ? 29 * 24 * 60 * 60 * 1000
-          : 23 * 60 * 60 * 1000);
+        expect(result.dueAtMs - Date.now()).toBeGreaterThan(step.minDays * 24 * 60 * 60 * 1000);
         const row = page.getByRole('button', { name: '复习单词 abandon' });
         await expect(row).toBeVisible();
         await expect(row.locator('.mobile-word-row-side strong')).toHaveText(step.label);
       }
 
-      // At stage 5, 模糊 downgrades one stage (15 days) without promoting.
+      // At stage 5, 模糊 downgrades into short-term consolidation (stage 2, 1 day) under unified SRS.
       await page.getByRole('button', { name: '复习单词 abandon' }).click();
-      await expect(page.locator('[data-rating="hard"] .mobile-rating-hint')).toHaveText('15 天后');
+      await expect(page.locator('[data-rating="hard"] .mobile-rating-hint')).toHaveText('1 天后');
       const hardResult = await rateWord(page, 'hard');
-      expect(hardResult.stage).toBe(4);
-      expect(hardResult.dueAtMs - Date.now()).toBeGreaterThan(14 * 24 * 60 * 60 * 1000);
+      expect(hardResult.stage).toBe(2);
+      expect(hardResult.dueAtMs - Date.now()).toBeGreaterThan(23 * 60 * 60 * 1000);
       const downgradedRow = page.getByRole('button', { name: '复习单词 abandon' });
-      await expect(downgradedRow.locator('.mobile-word-row-side strong')).toHaveText('牢记');
+      await expect(downgradedRow.locator('.mobile-word-row-side strong')).toHaveText('巩固');
 
       // Listening-sourced word: original sentence highlight + CueAudioPlayer window playback and end stop.
       await search.fill('survive');

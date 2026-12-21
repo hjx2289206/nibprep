@@ -150,7 +150,7 @@ test('首页书架按套卷进入试卷册，按题型专练直达五个题型�
     const firstPaper = page.locator('[data-paper-card]').first();
     await expect(firstPaper).toBeVisible({ timeout: 10000 });
     await firstPaper.click();
-    await expect(page.locator('[data-booklet-exam]')).toHaveAttribute('href', '/exam');
+    await expect(page.locator('[data-booklet-exam]')).toHaveAttribute('href', /^\/exam\?paperId=CET4-/);
     await expect(page.locator('[data-booklet-entry]').first()).toBeVisible();
     await page.locator('[data-booklet-back]').click();
     await expect(page.locator('[data-paper-card]').first()).toBeVisible();
@@ -198,8 +198,7 @@ test('平板与电脑顶栏仅四入口加设置；真卷内只留返回；管�
     await expect(page).toHaveURL(/\/review$/);
     await expect(page.locator('[data-page="review-center"]')).toBeVisible();
     await expect(page.getByRole('tab', { name: '背词', exact: true })).toHaveAttribute('aria-selected', 'true');
-    await expect(page.locator('.mobile-review.mobile-words')).toBeVisible();
-    await expect(page.getByText('四级单词本')).toBeVisible();
+    await expect(page.locator('[data-vocab-study-hub]')).toBeVisible();
     await page.getByRole('tab', { name: '错题', exact: true }).click();
     await expect(page).toHaveURL(/\/review\?tab=mistakes$/);
     await expect(page.locator('.mobile-review.mobile-mistakes')).toBeVisible();
