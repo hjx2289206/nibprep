@@ -1,8 +1,14 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onActivated, onMounted, ref } from 'vue';
 import { RouterLink, useRouter } from 'vue-router';
 import { BookOpen, Compass, Headphones, PenLine } from 'lucide-vue-next';
 import type { LearningStateResponse, RecentFocusItem } from '@shared/learning/events';
+import type {
+  PaperProgressResponse,
+  PaperProgressSummary,
+  PaperResumeTarget,
+} from '@shared/learning/paperProgress';
+import { apiRequest } from '../api/client';
 import { fetchLearningState } from '../composables/useLearningTracker';
 import { useOfficialCatalog, studyTitle } from '../api/useOfficialCatalog';
 import { formatLearningTime, learningEventRoute, resumeLabel } from '../learningEvents';
@@ -45,6 +51,7 @@ interface BookletEntry {
 const router = useRouter();
 const { papers } = useOfficialCatalog();
 const learningState = ref<LearningStateResponse | null>(null);
+const paperProgressMap = ref<Map<string, PaperProgressSummary>>(new Map());
 const shelfMode = ref<ShelfMode>('papers');
 const selectedPaperId = ref('');
 const search = new URLSearchParams(location.search);
@@ -62,6 +69,54 @@ const paperList = computed(() => papers.value as unknown as CatalogPaper[]);
 const selectedPaper = computed(
   () => paperList.value.find((paper) => paper.paperId === selectedPaperId.value) ?? null,
 );
+const selectedPaperProgress = computed<PaperProgressSummary | null>(() =>
+  selectedPaper.value ? paperProgressMap.value.get(selectedPaper.value.paperId) ?? null : null,
+);
+
+function progressForPaper(paperId: string): PaperProgressSummary | null {
+  return paperProgressMap.value.get(paperId) ?? null;
+}
+
+function resumeRouteForTarget(paperId: string, target: PaperResumeTarget) {
+  if (target.type === 'word_bank') {
+    return { path: '/slots', query: { paperId, item: target.itemId } };
+  }
+  if (target.type === 'paragraph_match') {
+    return {
+      path: '/matching',
+      query: {
+        ...(target.materialId ? { fixture: `${paperId}|${target.materialId}` } : {}),
+        item: target.itemId,
+      },
+    };
+  }
+  if (target.type.startsWith('listen_')) {
+    return {
+      path: '/listening',
+      query: {
+        ...(target.segmentId ? { fixture: `${paperId}|${target.segmentId}` } : {}),
+        item: target.itemId,
+      },
+    };
+  }
+  if (target.type === 'cet_essay' || target.type === 'zh_en' || target.type === 'essay' || target.type === 'translation') {
+    return { path: '/writing', query: { paperId } };
+  }
+  return {
+    path: '/practice',
+    query: {
+      ...(target.materialId ? { fixture: `${paperId}|${target.materialId}` } : {}),
+      item: target.itemId,
+    },
+  };
+}
+
+const selectedPaperResumeRoute = computed(() => {
+  const paper = selectedPaper.value;
+  const last = selectedPaperProgress.value?.lastActivity;
+  if (!paper || !last) return null;
+  return resumeRouteForTarget(paper.paperId, last);
+});
 
 function paperExamReady(paper: CatalogPaper) {
   return Boolean(paper.personalExamReady);
@@ -191,8 +246,23 @@ const recentFocusTime = computed(() => {
   return formatLearningTime(item.occurredAtMs || Date.parse(item.receivedAt || ''));
 });
 
-onMounted(async () => {
-  learningState.value = await fetchLearningState().catch(() => null);
+async function refreshShelfState() {
+  const [state, progress] = await Promise.all([
+    fetchLearningState().catch(() => null),
+    apiRequest<PaperProgressResponse>('/api/learning/paper-progress').catch(() => null),
+  ]);
+  learningState.value = state;
+  if (progress?.papers) {
+    paperProgressMap.value = new Map(progress.papers.map((item) => [item.paperId, item]));
+  }
+}
+
+onMounted(() => {
+  void refreshShelfState();
+});
+
+onActivated(() => {
+  void refreshShelfState();
 });
 
 function openPaper(paperId: string) {
@@ -252,7 +322,21 @@ function openDemo(path: string) {
         </button>
         <div class="home-booklet-title">
           <h1 class="page-title">{{ selectedPaper.label }}</h1>
+          <p v-if="selectedPaperProgress && selectedPaperProgress.totalItems > 0" class="home-booklet-progress">
+            已作答 {{ selectedPaperProgress.answeredItems }} / {{ selectedPaperProgress.totalItems }} 题（{{ selectedPaperProgress.completionPct }}%）
+            <template v-if="selectedPaperProgress.mistakeCount > 0">
+              · 错题 {{ selectedPaperProgress.mistakeCount }}
+            </template>
+          </p>
         </div>
+        <RouterLink
+          v-if="selectedPaperResumeRoute && selectedPaperProgress?.lastActivity"
+          :to="selectedPaperResumeRoute"
+          class="btn-muted"
+          data-booklet-resume
+        >
+          继续 · {{ selectedPaperProgress.lastActivity.label }}
+        </RouterLink>
         <RouterLink
           :to="{ path: '/words/study', query: { paperId: selectedPaper.paperId, from: '/' } }"
           class="btn-muted"
@@ -344,7 +428,28 @@ function openDemo(path: string) {
               @click="openPaper(paper.paperId)"
             >
               <span class="home-book-name">{{ paperShortName(paper.label) }}</span>
-              <span class="home-book-meta">{{ paperExamReady(paper) ? '可模考' : '单项练' }}</span>
+              <span class="home-book-meta">
+                {{ paperExamReady(paper) ? '可模考' : '单项练' }}
+                <template v-if="progressForPaper(paper.paperId)?.answeredItems">
+                  · 已做 {{ progressForPaper(paper.paperId)!.answeredItems }}/{{ progressForPaper(paper.paperId)!.totalItems }}
+                </template>
+                <template v-if="progressForPaper(paper.paperId)?.mistakeCount">
+                  · 错题 {{ progressForPaper(paper.paperId)!.mistakeCount }}
+                </template>
+              </span>
+              <div
+                v-if="progressForPaper(paper.paperId) && progressForPaper(paper.paperId)!.totalItems > 0"
+                class="home-book-bar"
+                role="progressbar"
+                :aria-valuenow="progressForPaper(paper.paperId)!.completionPct"
+                aria-valuemin="0"
+                aria-valuemax="100"
+              >
+                <span
+                  class="home-book-bar-fill"
+                  :style="{ width: `${progressForPaper(paper.paperId)!.completionPct}%` }"
+                ></span>
+              </div>
               <span class="home-book-arrow" aria-hidden="true">→</span>
             </button>
           </div>
@@ -511,6 +616,26 @@ function openDemo(path: string) {
   font-size: 0.76rem;
   line-height: 1.5;
   color: var(--paper-muted);
+}
+.home-booklet-progress {
+  margin: 0.2rem 0 0;
+  font-size: 0.8rem;
+  color: var(--paper-muted);
+}
+.home-book-bar {
+  width: 100%;
+  height: 4px;
+  margin-top: 0.2rem;
+  border-radius: 999px;
+  background: var(--paper-rule);
+  overflow: hidden;
+}
+.home-book-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--select-bd, #2563eb);
+  transition: width 0.2s ease;
 }
 .home-book-arrow {
   margin-top: auto;

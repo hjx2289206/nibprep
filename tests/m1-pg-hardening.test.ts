@@ -311,4 +311,73 @@ describe('M1 PG hardening (RBAC owner guard & concurrent first-time vocab rating
     expect(today2.dueCount).toBe(1);
     expect(words2.filter((w) => w.dueAtMs <= Date.now())).toHaveLength(1);
   });
+
+  it('aggregates real CET-4 paper progress while ignoring bare scoped-init rows and deduplicating retries', async () => {
+    db = await createTestDb();
+    app = await buildApp({ db });
+    await app.ready();
+
+    const paperId = 'CET4-2025-12-1';
+    const paperRow = await db.queryOne<{ current_paper_version: string }>(
+      `SELECT current_paper_version FROM papers WHERE paper_id = $1`,
+      [paperId],
+    );
+    const paperVersion = paperRow!.current_paper_version;
+    const t1 = Date.now() - 120_000;
+    const t2 = Date.now() - 60_000;
+    const t1Iso = new Date(t1).toISOString();
+    const t2Iso = new Date(t2).toISOString();
+
+    // Attempt 1: scoped init on 3 items, but only 2 actually answered (one wrong, one right)
+    await db.execute(
+      `INSERT INTO attempts (attempt_id, user_id, paper_id, paper_version, exam, mode, status, started_at_ms, created_at)
+       VALUES ('att-prog-1', 'local-learner-1', $1, $2, 'CET4', 'practice', 'in_progress', $3, $4)`,
+      [paperId, paperVersion, t1, t1Iso],
+    );
+    await initializePracticeScopeStates(db, 'att-prog-1', [`${paperId}-46`, `${paperId}-47`, `${paperId}-48`], t1Iso);
+    await db.execute(
+      `UPDATE attempt_item_states SET draft_answer = 'A', checked_at = $2, is_correct = 1, updated_at = $2
+        WHERE attempt_id = 'att-prog-1' AND item_id = $1`,
+      [`${paperId}-46`, t1Iso],
+    );
+    await db.execute(
+      `UPDATE attempt_item_states SET draft_answer = 'B', checked_at = $2, is_correct = 0, updated_at = $2
+        WHERE attempt_id = 'att-prog-1' AND item_id = $1`,
+      [`${paperId}-47`, t2Iso],
+    );
+
+    // Attempt 2: repeat item 46 -> must NOT inflate answeredItems beyond 2
+    await db.execute(
+      `INSERT INTO attempts (attempt_id, user_id, paper_id, paper_version, exam, mode, status, started_at_ms, created_at)
+       VALUES ('att-prog-2', 'local-learner-1', $1, $2, 'CET4', 'practice', 'in_progress', $3, $4)`,
+      [paperId, paperVersion, t2, t2Iso],
+    );
+    await db.execute(
+      `INSERT INTO attempt_item_states (attempt_id, item_id, draft_answer, checked_at, is_correct, updated_at)
+       VALUES ('att-prog-2', $1, 'A', $2, 1, $2)`,
+      [`${paperId}-46`, t1Iso],
+    );
+
+    const res = await app.inject({ url: '/api/learning/paper-progress' });
+    expect(res.statusCode).toBe(200);
+    const papers = res.json<{
+      papers: Array<{
+        paperId: string;
+        totalItems: number;
+        answeredItems: number;
+        mistakeCount: number;
+        status: string;
+        lastActivity: { itemId: string; printedNo: number | null; materialId: string | null } | null;
+      }>;
+    }>().papers;
+    const target = papers.find((p) => p.paperId === paperId);
+    expect(target).toBeTruthy();
+    expect(target!.totalItems).toBeGreaterThan(2);
+    expect(target!.answeredItems).toBe(2);
+    expect(target!.mistakeCount).toBe(1);
+    expect(target!.status).toBe('in_progress');
+    expect(target!.lastActivity?.itemId).toBe(`${paperId}-47`);
+    expect(target!.lastActivity?.printedNo).toBe(47);
+    expect(target!.lastActivity?.materialId).toBeTruthy();
+  });
 });

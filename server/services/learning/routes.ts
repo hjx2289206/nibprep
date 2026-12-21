@@ -10,6 +10,7 @@ import {
 } from '../../../shared/learning/events.js';
 import { batchIngestEvents, LearningEventValidationError } from './events.js';
 import { getLearningState, patchLearningState } from './state.js';
+import { getPaperProgress } from './paperProgress.js';
 
 const refsSchema = z.object({
   attemptId: z.string().max(LEARNING_EVENT_LIMITS.metaMaxLength).optional(),
@@ -73,6 +74,11 @@ export function registerLearningRoutes(app: FastifyInstance, db: DbClient): void
       }
       throw error;
     }
+  });
+
+  app.get('/api/learning/paper-progress', async (req) => {
+    const userId = resolveUserId(req);
+    return await getPaperProgress(db, userId);
   });
 
   app.post('/api/learning/events/batch', async (req, reply) => {
