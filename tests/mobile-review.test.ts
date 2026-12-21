@@ -73,9 +73,14 @@ async function insertAttempt(
   status: 'in_progress' | 'submitted' | 'aborted',
   startedAtMs = Date.now(),
 ) {
+  const paperRow = await db.queryOne<{ current_paper_version: string }>(
+    `SELECT current_paper_version FROM papers WHERE paper_id = $1`,
+    [paperId],
+  );
+  const paperVersion = paperRow?.current_paper_version ?? `${paperId}@test`;
   await db.execute(`INSERT INTO attempts
       (attempt_id, user_id, paper_id, paper_version, exam, mode, status, started_at_ms, created_at)
-     VALUES ($1, $2, $3, $4, 'CET4', $5, $6, $7, $8)`, [attemptId, DEFAULT_USER_ID, paperId, `${paperId}@test`, mode, status, startedAtMs, new Date(startedAtMs).toISOString()]);
+     VALUES ($1, $2, $3, $4, 'CET4', $5, $6, $7, $8)`, [attemptId, DEFAULT_USER_ID, paperId, paperVersion, mode, status, startedAtMs, new Date(startedAtMs).toISOString()]);
 }
 
 async function insertState(

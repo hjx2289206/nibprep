@@ -261,7 +261,7 @@ function choose(key: string) {
         {{ aiLabel }}
       </RouterLink>
       <button
-        v-if="!result"
+        v-if="!result && item.capabilities?.aiExplain !== false"
         type="button"
         class="mistake-btn mistake-btn--primary"
         :disabled="!selected || checking"
@@ -269,7 +269,7 @@ function choose(key: string) {
       >
         {{ checking ? '核对中…' : '核对答案' }}
       </button>
-      <button v-else type="button" class="mistake-btn mistake-btn--primary" @click="emit('reset')">
+      <button v-else-if="result" type="button" class="mistake-btn mistake-btn--primary" @click="emit('reset')">
         <RotateCcw class="mistake-btn__icon" aria-hidden="true" />
         重做本题
       </button>

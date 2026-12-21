@@ -75,6 +75,13 @@ interface MistakeCandidate {
   row: ItemHistoryRow;
   latestMistakeAt: string;
   mistakeFingerprint: string;
+  permissions: {
+    subtitles: boolean;
+    evidence: boolean;
+    answer: boolean;
+    hints: boolean;
+  };
+  accessReason: string;
 }
 
 interface MasteryEvent {
@@ -839,20 +846,27 @@ async function loadMistakeItems(
     const permResult = await evaluateItemPermissions(db, userId, latest.itemId, {
       attemptId: latest.attemptId,
     });
-    const isGradedWrong = p.state.wrongCount > 0 && permResult.reason !== 'exam_in_progress';
+    const permissions = {
+      subtitles: permResult.permissions.subtitles,
+      evidence: permResult.permissions.evidence,
+      answer: permResult.permissions.answer,
+      hints: permResult.permissions.hints,
+    };
     const item = await buildReviewItem(db, latest, paperInfo, p.state, {
       material,
       listeningCues: latest.segmentId ? cuesBySegment.get(latest.segmentId) ?? [] : [],
-      permissions: {
-        subtitles: isGradedWrong || permResult.permissions.subtitles,
-        evidence: isGradedWrong || permResult.permissions.evidence,
-        answer: isGradedWrong || permResult.permissions.answer,
-        hints: permResult.permissions.hints,
-      },
+      permissions,
       attemptId: latest.attemptId,
     });
     items.push({
-      candidate: { item, row: latest, latestMistakeAt: p.latestMistakeAt, mistakeFingerprint: p.mistakeFingerprint },
+      candidate: {
+        item,
+        row: latest,
+        latestMistakeAt: p.latestMistakeAt,
+        mistakeFingerprint: p.mistakeFingerprint,
+        permissions,
+        accessReason: permResult.reason,
+      },
       sortTime: latest.updatedAt,
     });
   }
@@ -1504,6 +1518,13 @@ export function registerMobileReview(app: FastifyInstance, db: DbClient): void {
     const candidates = await loadMistakeItems(db, userId, paperInfos);
     const found = candidates.find((c) => c.item.itemId === itemId);
     if (!found) return reply.code(404).send({ error: 'MISTAKE_NOT_FOUND', itemId });
+    if (!found.permissions.answer) {
+      return reply.code(403).send({
+        error: 'ITEM_ANSWER_LOCKED',
+        reason: found.accessReason,
+        message: '该题正在重新练习或尚未核对，请先回到练习页完成核对。',
+      });
+    }
     return await computeMistakeCheck(db, found.row, parsed.data.answer);
   });
 
@@ -1548,7 +1569,7 @@ export function registerMobileReview(app: FastifyInstance, db: DbClient): void {
     const { segmentId } = req.params as { segmentId: string };
     const blocked = await inProgressExamPaperIds(db, userId);
     const located = await locateFormalSegment(db, segmentId);
-    if (located && blocked.has(located.paperId)) {
+    if ((located && blocked.has(located.paperId)) || (await hasInProgressExam(db, userId))) {
       return reply.code(403).send({ error: 'EXAM_IN_PROGRESS', message: '考试进行中，暂不提供该精听内容。' });
     }
     const paperInfos = await loadAllowedPaperInfos(db, blocked);

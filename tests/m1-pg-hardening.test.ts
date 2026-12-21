@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { buildApp } from '../server/app.js';
 import { createTestDb, type DbClient } from '../server/db/database.js';
 import { rateStudyWord } from '../server/services/vocabStudy.js';
+import { initializePracticeScopeStates } from '../server/services/tutor/itemAccess.js';
 
 describe('M1 PG hardening (RBAC owner guard & concurrent first-time vocab rating)', () => {
   let db: DbClient | undefined;
@@ -170,5 +171,74 @@ describe('M1 PG hardening (RBAC owner guard & concurrent first-time vocab rating
     expect(item?.source?.segmentId).toBeTruthy();
     expect(item?.capabilities?.aiExplain).toBe(false);
     expect(item?.capabilities?.aiHint).toBe(true);
+  });
+
+  it('re-locks listening evidence and mistake check when a past wrong item is actively re-practiced under R12', async () => {
+    db = await createTestDb();
+    app = await buildApp({ db });
+    await app.ready();
+
+    const paperId = 'CET4-2025-12-1';
+    const itemId = `${paperId}-01`;
+    const paperRow = await db.queryOne<{ current_paper_version: string }>(
+      `SELECT current_paper_version FROM papers WHERE paper_id = $1`,
+      [paperId],
+    );
+    const paperVersion = paperRow!.current_paper_version;
+    const t1 = Date.now() - 60_000;
+    const t1Iso = new Date(t1).toISOString();
+
+    await db.execute(
+      `INSERT INTO attempts
+         (attempt_id, user_id, paper_id, paper_version, exam, mode, status, started_at_ms, created_at)
+       VALUES ('att-old-wrong', 'local-learner-1', $1, $2, 'CET4', 'practice', 'in_progress', $3, $4)`,
+      [paperId, paperVersion, t1, t1Iso],
+    );
+    await db.execute(
+      `INSERT INTO attempt_item_states
+         (attempt_id, item_id, is_correct, confidence, checked_at, updated_at)
+       VALUES ('att-old-wrong', $1, 0, 'sure', $2, $2)`,
+      [itemId, t1Iso],
+    );
+
+    const beforeRes = await app.inject({ url: '/api/mobile/mistakes' });
+    expect(beforeRes.statusCode).toBe(200);
+    const beforeItem = beforeRes.json<{ items: Array<{ itemId: string; context: string; capabilities?: { aiExplain: boolean } }> }>().items.find((i) => i.itemId === itemId);
+    expect(beforeItem?.context.length).toBeGreaterThan(0);
+    expect(beforeItem?.capabilities?.aiExplain).toBe(true);
+
+    const checkBefore = await app.inject({
+      method: 'POST',
+      url: `/api/mobile/mistakes/${encodeURIComponent(itemId)}/check`,
+      payload: { answer: 'A' },
+    });
+    expect(checkBefore.statusCode).toBe(200);
+
+    // Now start a fresh scoped practice attempt covering the same item (R12 re-lock).
+    const t2 = Date.now();
+    const t2Iso = new Date(t2).toISOString();
+    await db.execute(
+      `INSERT INTO attempts
+         (attempt_id, user_id, paper_id, paper_version, exam, mode, status, started_at_ms, created_at)
+       VALUES ('att-repractice', 'local-learner-1', $1, $2, 'CET4', 'practice', 'in_progress', $3, $4)`,
+      [paperId, paperVersion, t2, t2Iso],
+    );
+    await initializePracticeScopeStates(db, 'att-repractice', [itemId], t2Iso);
+
+    const lockedRes = await app.inject({ url: '/api/mobile/mistakes' });
+    expect(lockedRes.statusCode).toBe(200);
+    const lockedItem = lockedRes.json<{ items: Array<{ itemId: string; context: string; capabilities?: { aiExplain: boolean; aiHint: boolean } }> }>().items.find((i) => i.itemId === itemId);
+    expect(lockedItem).toBeTruthy();
+    expect(lockedItem?.context).toBe('');
+    expect(lockedItem?.capabilities?.aiExplain).toBe(false);
+    expect(lockedItem?.capabilities?.aiHint).toBe(true);
+
+    const checkLocked = await app.inject({
+      method: 'POST',
+      url: `/api/mobile/mistakes/${encodeURIComponent(itemId)}/check`,
+      payload: { answer: 'A' },
+    });
+    expect(checkLocked.statusCode).toBe(403);
+    expect(checkLocked.json<{ error: string }>().error).toBe('ITEM_ANSWER_LOCKED');
   });
 });

@@ -75,6 +75,13 @@ function wavHeader(bytes: number) {
   return header;
 }
 
+class AudioCacheBusyError extends Error {
+  constructor() {
+    super('AUDIO_CACHE_BUSY');
+    this.name = 'AudioCacheBusyError';
+  }
+}
+
 export function registerAudioClips(
   app: FastifyInstance,
   db: DbClient,
@@ -104,10 +111,10 @@ export function registerAudioClips(
     return task;
   }
 
-  async function evictCacheIfNeeded(keepHash?: string, reserveBytes = 0): Promise<void> {
+  async function evictCacheIfNeeded(keepHash?: string, reserveBytes = 0): Promise<boolean> {
     let total = reserveBytes;
     for (const entry of decodedMeta.values()) total += entry.totalBytes;
-    if (total <= maxCacheBytes) return;
+    if (total <= maxCacheBytes) return true;
     const candidates = [...decodedMeta.entries()]
       .filter(([key, entry]) => key !== keepHash && entry.activeReaders === 0)
       .sort((a, b) => a[1].lastAccessMs - b[1].lastAccessMs);
@@ -121,6 +128,18 @@ export function registerAudioClips(
       } catch {
         // Keep metadata accounting accurate if unlink fails.
       }
+    }
+    return total <= maxCacheBytes;
+  }
+
+  async function ensureCacheCapacity(keepHash: string, reserveBytes: number): Promise<void> {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      if (await evictCacheIfNeeded(keepHash, reserveBytes)) return;
+      if (decodedMeta.size === 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 150));
+    }
+    if (!(await evictCacheIfNeeded(keepHash, reserveBytes)) && decodedMeta.size > 0) {
+      throw new AudioCacheBusyError();
     }
   }
 
@@ -199,7 +218,7 @@ export function registerAudioClips(
       const dirPromise = directory;
       pending = runSerializedDecode(async () => {
         const dir = await dirPromise;
-        await evictCacheIfNeeded(hash, estimatedBytes);
+        await ensureCacheCapacity(hash, estimatedBytes);
         const tmpFile = path.join(dir, `${hash}.${randomUUID()}.tmp.wav`);
         const finalFile = path.join(dir, `${hash}.wav`);
         try {
@@ -227,6 +246,10 @@ export function registerAudioClips(
     } catch (err) {
       if (decoded.get(hash) === pending) decoded.delete(hash);
       decodedMeta.delete(hash);
+      if (err instanceof AudioCacheBusyError) {
+        reply.header('Retry-After', '1');
+        return reply.code(503).send({ error: 'AUDIO_CACHE_BUSY', message: '音频缓存繁忙，请稍后重试' });
+      }
       req.log.error(err);
       return reply.code(503).send({ error: 'AUDIO_DECODE_FAILED', message: '原音解码失败' });
     }
