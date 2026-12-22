@@ -1159,7 +1159,7 @@ h1.paper-title {
   line-height: 1.25;
 }
 :deep(.paper-page__content) {
-  padding: 0.75rem 0.9rem 4.5rem;
+  padding: 0.75rem 0.9rem calc(6.2rem + env(safe-area-inset-bottom));
 }
 .slot-blank-chip {
   margin: -4px 0.08rem;

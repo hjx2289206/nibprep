@@ -17,6 +17,7 @@ import { apiRequest } from '../../api/client';
 import type { LearningStateResponse } from '@shared/learning/events';
 import { fetchLearningState } from '../../composables/useLearningTracker';
 import { formatLearningTime, learningEventRoute, resumeLabel } from '../../learningEvents';
+import ThemeToggle from '../../components/ThemeToggle.vue';
 
 const summary = ref<TodaySummary | null>(null);
 const learningState = ref<LearningStateResponse | null>(null);
@@ -108,6 +109,7 @@ onBeforeUnmount(() => {
         <span class="mobile-brand-sub">四级</span>
       </div>
       <span class="mobile-topbar-spacer"></span>
+      <ThemeToggle compact />
       <RouterLink
         to="/settings"
         class="mobile-icon-btn"
@@ -143,7 +145,12 @@ onBeforeUnmount(() => {
       >
         <div class="mobile-panel-head">
           <h2 id="mobile-continuation-title">继续上次</h2>
-          <Headphones aria-hidden="true" />
+          <BookOpenText
+            v-if="recentFocus && (recentFocus.domain === 'reading' || recentFocus.domain === 'vocab' || recentFocus.domain === 'writing')"
+            aria-hidden="true"
+          />
+          <ListChecks v-else-if="recentFocus && recentFocus.domain === 'exam'" aria-hidden="true" />
+          <Headphones v-else aria-hidden="true" />
         </div>
         <div v-if="recentFocus" class="mobile-resume-row">
           <div class="mobile-resume-main">

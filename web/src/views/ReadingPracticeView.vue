@@ -493,7 +493,18 @@ function commitAttempt(
   statusToast.value = '';
   void loadUnsureMarks(data.attempt.attemptId);
   trackReadingFocus();
-  void nextTick().then(() => tryConsumeQueuedReadingScene());
+  void nextTick().then(() => {
+    tryConsumeQueuedReadingScene();
+    if (preferredItemId) {
+      if (materialMode.value === 'match') {
+        void matchPracticeRef.value?.revealQuestion(preferredItemId);
+      } else {
+        const escaped = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(preferredItemId) : preferredItemId;
+        const el = document.querySelector<HTMLElement>(`[data-question-id="${escaped}"]`);
+        el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }
+  });
 }
 
 async function loadUnsureMarks(attemptId: string) {
@@ -1106,7 +1117,7 @@ async function checkWholeMaterial() {
     aiStore.noteAction('check_material', data.material.materialId, {
       checked: String(results.length), correct: String(correctCount),
     });
-    statusToast.value = `已核对整篇：答对 ${correctCount}/${data.questions.length} 题。点「解析」看依据，点选项可订正。`;
+    statusToast.value = `已核对整篇：答对 ${correctCount}/${data.questions.length} 题。点题号旁解析图标看依据，点选项可订正。`;
     await sceneCtl.notifyUserInteraction();
   } catch (err) {
     if (attemptData.value?.attempt.attemptId === targetAttemptId) {

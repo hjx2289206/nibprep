@@ -106,6 +106,7 @@ import {
 } from './services/attemptGuard.js';
 import { advanceSlotHint, checkSlotAttempt } from './services/slotEngine.js';
 import {
+  abortExamAttempt,
   createExamAttempt,
   getExamAttemptState,
   patchExamCard,
@@ -1167,6 +1168,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
     const parsed = schema.safeParse(req.body ?? {});
     if (!parsed.success) return reply.code(400).send({ error: 'INVALID_BODY', details: parsed.error.issues });
     const res = await submitExamAttempt({ db, attemptId: id, ...parsed.data, env });
+    return reply.code(res.statusCode).send(res.body);
+  });
+
+  app.post('/api/exam/attempts/:id/abort', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const res = await abortExamAttempt({ db, attemptId: id });
     return reply.code(res.statusCode).send(res.body);
   });
 

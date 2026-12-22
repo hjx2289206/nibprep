@@ -238,18 +238,10 @@ watch(expanded, (isOpen, _, onCleanup) => {
 
       <div v-else class="paper-choice-long">
         <span
-          v-if="value"
-          class="paper-choice-summary"
-          :class="{
-            'is-selected': !hasCorrect || value === correct,
-            'is-correct': hasCorrect && value === correct,
-            'is-wrong': hasCorrect && value !== correct,
-          }"
+          v-if="value && !hasCorrect"
+          class="paper-choice-summary is-selected"
         >
           已选 {{ value }}
-        </span>
-        <span v-if="hasCorrect && correct !== value" class="paper-choice-summary is-correct">
-          正解 {{ correct }}
         </span>
         <PaperIconBtn
           ref="moreButtonRef"

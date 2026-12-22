@@ -118,8 +118,13 @@ watch(
 
 const AUTH_ROUTES = new Set(['/pair', '/login', '/register']);
 
+function isOnAuthRoute(): boolean {
+  const locPath = typeof window !== 'undefined' ? window.location.pathname : '';
+  return AUTH_ROUTES.has(route.path) || AUTH_ROUTES.has(locPath);
+}
+
 function handleAuthRequired() {
-  if (AUTH_ROUTES.has(route.path)) return;
+  if (isOnAuthRoute()) return;
   void router.replace({
     path: '/login',
     query: route.fullPath && route.fullPath !== '/' ? { redirect: route.fullPath } : {},
@@ -127,8 +132,9 @@ function handleAuthRequired() {
 }
 
 async function checkPairingGate() {
+  await router.isReady();
   const status = await refreshAuthStatus();
-  if (status?.mode === 'unpaired' && !AUTH_ROUTES.has(route.path)) {
+  if (status?.mode === 'unpaired' && !isOnAuthRoute()) {
     handleAuthRequired();
   }
 }
@@ -167,7 +173,7 @@ onBeforeUnmount(() => {
       aria-label="退出专注模式"
       @click="exitPracticeFocusMode"
     >
-      退出专注（Esc）
+      退出专注
     </button>
     <OutOfDeviceConsentDialog />
   </div>

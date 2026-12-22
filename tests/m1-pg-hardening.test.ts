@@ -785,5 +785,36 @@ describe('M1 PG hardening (RBAC owner guard & concurrent first-time vocab rating
     const wordsExam = (await app.inject({ url: '/api/mobile/words' })).json<{ words: unknown[] }>();
     expect(todayExam.dueCount).toBe(0);
     expect(wordsExam.words).toEqual([]);
+
+    // Aborting the in-progress exam unlocks global exam lock and prevents later submit
+    const abortRes = await app.inject({
+      method: 'POST',
+      url: '/api/exam/attempts/att-d2-live-exam/abort',
+      payload: {},
+    });
+    expect(abortRes.statusCode).toBe(200);
+    expect(abortRes.json<{ status: string; alreadyAborted: boolean }>()).toMatchObject({
+      status: 'aborted',
+      alreadyAborted: false,
+    });
+
+    const abortRepeat = await app.inject({
+      method: 'POST',
+      url: '/api/exam/attempts/att-d2-live-exam/abort',
+      payload: {},
+    });
+    expect(abortRepeat.statusCode).toBe(200);
+    expect(abortRepeat.json<{ alreadyAborted: boolean }>().alreadyAborted).toBe(true);
+
+    const tracksAfterAbort = await app.inject({ url: '/api/mobile/tracks' });
+    expect(tracksAfterAbort.statusCode).toBe(200);
+
+    const submitAfterAbort = await app.inject({
+      method: 'POST',
+      url: '/api/exam/attempts/att-d2-live-exam/submit',
+      payload: { tabLeaseToken: 'any-token' },
+    });
+    expect(submitAfterAbort.statusCode).toBe(409);
+    expect(submitAfterAbort.json<{ error: string }>().error).toBe('EXAM_ALREADY_ABORTED');
   });
 });

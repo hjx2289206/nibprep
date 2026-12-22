@@ -1429,6 +1429,43 @@ async function confirmExitDialog() {
   resolve?.(true);
 }
 
+async function abortExamDialog() {
+  if (exitSaving.value) return;
+  const attemptId = examState.value?.attemptId;
+  if (!attemptId) {
+    cancelExitDialog();
+    return;
+  }
+  exitSaving.value = true;
+  exitError.value = '';
+  try {
+    await apiRequest(`/api/exam/attempts/${encodeURIComponent(attemptId)}/abort`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+    await clearAllFailedSavesIdb(attemptId).catch(() => {});
+    sessionStorage.removeItem(SESSION_EXAM_KEY);
+    localStorage.removeItem(GLOBAL_EXAM_KEY);
+    clearPendingTimers();
+    stopTimers();
+    examNav.clearGuard(handleNavExit);
+    examState.value = null;
+    exitDialogOpen.value = false;
+    const resolve = exitDialogResolve;
+    exitDialogResolve = null;
+    exitDialogPromise = null;
+    if (resolve) {
+      resolve(true);
+    } else {
+      statusNotice.value = '已放弃本场模考，AI 与查词已解除锁定。';
+    }
+  } catch (err) {
+    exitError.value = err instanceof Error ? err.message : '放弃模考失败，请稍后重试。';
+  } finally {
+    exitSaving.value = false;
+  }
+}
+
 function cancelExitDialog() {
   if (exitSaving.value) return;
   exitDialogOpen.value = false;
@@ -1530,6 +1567,13 @@ onBeforeUnmount(() => {
             {{ startingExam ? '正在准备…' : '开始仿真' }}
           </button>
         </div>
+      </div>
+
+      <div class="exam-entry-timeline" aria-label="四级仿真流程">
+        <span class="exam-entry-step"><b>1 · 写作</b> 30 分钟</span>
+        <span class="exam-entry-step"><b>2 · 听力</b> 25 分钟</span>
+        <span class="exam-entry-step"><b>3 · 阅读</b> 40 分钟</span>
+        <span class="exam-entry-step"><b>4 · 翻译</b> 30 分钟</span>
       </div>
     </div>
 
@@ -1843,7 +1887,7 @@ onBeforeUnmount(() => {
         aria-labelledby="exam-exit-title"
       >
         <h2 id="exam-exit-title" class="exam-exit-title">退出考场？</h2>
-        <p class="exam-exit-text">考场计时由服务端推进，离开不会暂停，确认退出？</p>
+        <p class="exam-exit-text">考场计时由服务端推进，离开不会暂停，确认退出？若不再继续，可直接放弃本场并解除 AI 与查词锁定。</p>
         <p v-if="exitError" class="exam-exit-error" role="alert">{{ exitError }}</p>
         <div class="exam-exit-actions">
           <button
@@ -1856,11 +1900,20 @@ onBeforeUnmount(() => {
           </button>
           <button
             type="button"
-            class="exam-exit-btn exam-exit-btn--confirm"
+            class="exam-exit-btn exam-exit-btn--leave"
             :disabled="exitSaving"
             @click="confirmExitDialog"
           >
             {{ exitSaving ? '正在保存…' : '确认退出' }}
+          </button>
+          <button
+            type="button"
+            class="exam-exit-btn exam-exit-btn--confirm"
+            :disabled="exitSaving"
+            data-exam-abort
+            @click="abortExamDialog"
+          >
+            {{ exitSaving ? '处理中…' : '放弃本场' }}
           </button>
         </div>
       </div>
@@ -2061,8 +2114,36 @@ onBeforeUnmount(() => {
   color: var(--wrong);
 }
 
+.exam-entry-timeline {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+  gap: 0.5rem;
+  margin-top: 0.9rem;
+  padding-top: 0.8rem;
+  border-top: 1px solid var(--paper-rule-soft);
+}
+
+.exam-entry-step {
+  display: inline-flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--paper-rule-soft);
+  border-radius: 6px;
+  background: var(--paper-subtle);
+  font-size: 0.78rem;
+  color: var(--paper-muted);
+}
+
+.exam-entry-step b {
+  color: var(--paper-ink);
+  font-weight: 600;
+}
+
 .exam-exit-actions {
   display: flex;
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.5rem;
   margin-top: 1rem;
@@ -2079,6 +2160,11 @@ onBeforeUnmount(() => {
 
 .exam-exit-btn--stay {
   background: transparent;
+  color: var(--paper-ink);
+}
+
+.exam-exit-btn--leave {
+  background: var(--paper-subtle);
   color: var(--paper-ink);
 }
 

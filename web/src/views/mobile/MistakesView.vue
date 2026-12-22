@@ -6,6 +6,7 @@ import { apiRequest } from '../../api/client';
 import MistakeCard from './MistakeCard.vue';
 import { trackChoice, trackLearning } from '../../composables/useLearningTracker';
 import { LEARNING_EVENT_TYPE } from '@shared/learning/events';
+import ThemeToggle from '../../components/ThemeToggle.vue';
 
 type FilterKey = 'all' | 'listening' | 'reading' | 'matching' | 'slots' | 'unsure';
 
@@ -188,6 +189,7 @@ async function toggleMaster(item: ReviewItem) {
         >
           精听
         </RouterLink>
+        <ThemeToggle v-if="!props.embedded" compact />
         <RouterLink
           v-if="!props.embedded"
           to="/settings"

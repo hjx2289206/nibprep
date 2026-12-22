@@ -10,7 +10,6 @@ import {
   XCircle,
 } from 'lucide-vue-next';
 import { apiRequest } from '../api/client';
-import ThemeToggle from '../components/ThemeToggle.vue';
 import { useAuthStatus, type UserDevice } from '../composables/useAuthStatus';
 import {
   examInkConsentRequest,
@@ -168,7 +167,6 @@ onMounted(async () => {
           <h1 class="page-title">设备与隐私</h1>
         </div>
         <div class="devices-head-actions">
-          <ThemeToggle surface="paper" />
           <button type="button" class="btn-muted" :disabled="loading" @click="loadDevices">
             <RefreshCw class="devices-icon" aria-hidden="true" /> 刷新设备
           </button>

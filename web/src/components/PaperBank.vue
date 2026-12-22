@@ -603,10 +603,13 @@ function handleBankLookup(entry: WordEntry, event: MouseEvent) {
 .paper-bank--stacked .paper-bank-grid {
   display: flex;
   flex-direction: column;
+  align-items: stretch;
   gap: 0.65rem;
 }
 .paper-bank--stacked .paper-bank-side {
   display: block;
+  width: 100%;
+  box-sizing: border-box;
   padding: 0.5rem 0.65rem 0.55rem;
   border: 1px solid var(--paper-rule, #d8d0c1);
   border-radius: 4px;

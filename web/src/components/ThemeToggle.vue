@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { FileText, Moon, Sun } from 'lucide-vue-next';
+import { Moon, Sun } from 'lucide-vue-next';
 import { useTheme } from '../composables/useTheme';
 
 withDefaults(
@@ -10,42 +10,27 @@ withDefaults(
   { compact: false, surface: 'ui' },
 );
 
-const { uiDark, paperDark, toggleUiDark, togglePaperDark } = useTheme();
+const { isDark, toggleDark } = useTheme();
 </script>
 
 <template>
   <div
     class="theme-toggle"
     :class="{ 'is-compact': compact, 'is-paper': surface === 'paper' }"
-    role="group"
-    aria-label="深色模式"
   >
     <button
       type="button"
       class="theme-toggle-btn"
-      :class="{ 'is-on': uiDark }"
-      :aria-pressed="uiDark"
-      :aria-label="`深色界面：${uiDark ? '开' : '关'}`"
-      :title="uiDark ? '深色界面：开（点击关闭）' : '深色界面：关（点击打开）'"
-      data-theme-toggle="ui"
-      @click="toggleUiDark"
+      :class="{ 'is-on': isDark }"
+      :aria-pressed="isDark"
+      :aria-label="isDark ? '深色模式：开（点击切换浅色）' : '深色模式：关（点击切换深色）'"
+      :title="isDark ? '切换为浅色模式' : '切换为深色模式'"
+      data-theme-toggle="dark"
+      @click="toggleDark"
     >
-      <Sun v-if="uiDark" class="theme-toggle-icon" aria-hidden="true" />
+      <Sun v-if="isDark" class="theme-toggle-icon" aria-hidden="true" />
       <Moon v-else class="theme-toggle-icon" aria-hidden="true" />
-      <span v-if="!compact" class="theme-toggle-label">深色界面</span>
-    </button>
-    <button
-      type="button"
-      class="theme-toggle-btn"
-      :class="{ 'is-on': paperDark }"
-      :aria-pressed="paperDark"
-      :aria-label="`深色试卷：${paperDark ? '开' : '关'}`"
-      :title="paperDark ? '深色试卷：开（点击关闭）' : '深色试卷：关（点击打开）'"
-      data-theme-toggle="paper"
-      @click="togglePaperDark"
-    >
-      <FileText class="theme-toggle-icon" aria-hidden="true" />
-      <span v-if="!compact" class="theme-toggle-label">深色试卷</span>
+      <span v-if="!compact" class="theme-toggle-label">{{ isDark ? '浅色' : '深色' }}</span>
     </button>
   </div>
 </template>
@@ -123,6 +108,7 @@ const { uiDark, paperDark, toggleUiDark, togglePaperDark } = useTheme();
   min-width: 40px;
   min-height: 40px;
   padding: 0;
+  border-radius: 50%;
 }
 
 .theme-toggle-label {

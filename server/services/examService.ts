@@ -911,6 +911,9 @@ export async function patchExamCard(params: {
     if (attempt.status === 'submitted') {
       return { statusCode: 409, body: { error: 'EXAM_ALREADY_SUBMITTED', message: '考试已交卷，禁止修改答卷。' } };
     }
+    if (attempt.status === 'aborted') {
+      return { statusCode: 409, body: { error: 'EXAM_ALREADY_ABORTED', message: '本场模考已放弃，无法继续作答。' } };
+    }
 
     const paperId = String(attempt.paper_id);
     const exam = attempt.exam as ExamKind;
@@ -1091,6 +1094,12 @@ export async function submitExamAttempt(params: {
       return {
         statusCode: 200,
         body: { ...JSON.parse(String(attempt.frozen_snapshot_json)), alreadySubmitted: true },
+      };
+    }
+    if (attempt.status === 'aborted') {
+      return {
+        statusCode: 409,
+        body: { error: 'EXAM_ALREADY_ABORTED', message: '本场模考已放弃，无需交卷。' },
       };
     }
 
@@ -1275,5 +1284,46 @@ export async function submitExamAttempt(params: {
     });
 
     return { statusCode: 200, body: { ...snapshot, alreadySubmitted: false } };
+  });
+}
+
+export async function abortExamAttempt(params: {
+  db: DbClient;
+  attemptId: string;
+}): Promise<{ statusCode: number; body: Record<string, unknown> }> {
+  return await params.db.withTransaction(async (tx) => {
+    const attempt = (await tx.queryOne(
+      `SELECT attempt_id, user_id, paper_id, status
+         FROM attempts
+        WHERE attempt_id = $1 AND mode = 'exam' AND user_id = $2
+        FOR UPDATE`,
+      [params.attemptId, currentUserId()],
+    )) as { attempt_id: string; user_id: string; paper_id: string; status: string } | undefined;
+    if (!attempt) {
+      return { statusCode: 404, body: { error: 'EXAM_ATTEMPT_NOT_FOUND' } };
+    }
+    if (attempt.status === 'aborted') {
+      return {
+        statusCode: 200,
+        body: { ok: true, attemptId: params.attemptId, status: 'aborted', alreadyAborted: true },
+      };
+    }
+    if (attempt.status === 'submitted') {
+      return {
+        statusCode: 409,
+        body: { error: 'EXAM_ALREADY_SUBMITTED', message: '本场模考已交卷，不能放弃。' },
+      };
+    }
+    await tx.execute(
+      `UPDATE attempts
+          SET status = 'aborted',
+              tab_lease_token = NULL
+        WHERE attempt_id = $1`,
+      [params.attemptId],
+    );
+    return {
+      statusCode: 200,
+      body: { ok: true, attemptId: params.attemptId, status: 'aborted', alreadyAborted: false },
+    };
   });
 }

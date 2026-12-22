@@ -214,13 +214,13 @@
 }
 
 .ink-drill-option.is-correct {
-  border-color: #2f855a;
-  background: rgba(47, 133, 90, 0.1);
+  border-color: var(--correct);
+  background: var(--correct-bg);
 }
 
 .ink-drill-option.is-wrong {
-  border-color: #c53030;
-  background: rgba(197, 48, 48, 0.09);
+  border-color: var(--wrong);
+  background: var(--wrong-bg);
 }
 
 .ink-option-key {
@@ -261,13 +261,13 @@
 }
 
 .ink-feedback.is-correct {
-  border-left-color: #2f855a;
-  background: rgba(47, 133, 90, 0.09);
+  border-left-color: var(--correct);
+  background: var(--correct-bg);
 }
 
 .ink-feedback.is-wrong {
-  border-left-color: #c53030;
-  background: rgba(197, 48, 48, 0.08);
+  border-left-color: var(--wrong);
+  background: var(--wrong-bg);
 }
 
 .ink-feedback.is-pending {
@@ -599,21 +599,21 @@
 }
 
 .ink-btn-rate.again.is-active {
-  border-color: #c53030;
-  color: #c53030;
-  background: rgba(197, 48, 48, 0.08);
+  border-color: var(--wrong);
+  color: var(--wrong);
+  background: var(--wrong-bg);
 }
 
 .ink-btn-rate.hard.is-active {
-  border-color: #b7791f;
-  color: #b7791f;
-  background: rgba(183, 121, 31, 0.1);
+  border-color: var(--warn);
+  color: var(--warn);
+  background: var(--warn-bg);
 }
 
 .ink-btn-rate.good.is-active {
-  border-color: #2f855a;
-  color: #2f855a;
-  background: rgba(47, 133, 90, 0.1);
+  border-color: var(--correct);
+  color: var(--correct);
+  background: var(--correct-bg);
 }
 
 /* Cue audio */
@@ -858,13 +858,13 @@
 }
 
 .ink-cloze-input.is-correct {
-  border-color: #2f855a;
-  background: rgba(47, 133, 90, 0.08);
+  border-color: var(--correct);
+  background: var(--correct-bg);
 }
 
 .ink-cloze-input.is-wrong {
-  border-color: #c53030;
-  background: rgba(197, 48, 48, 0.08);
+  border-color: var(--wrong);
+  background: var(--wrong-bg);
 }
 
 .ink-cloze-fields {
@@ -926,14 +926,14 @@
 }
 
 .ink-pair-item.is-matched {
-  border-color: #2f855a;
-  background: rgba(47, 133, 90, 0.09);
+  border-color: var(--correct);
+  background: var(--correct-bg);
   color: var(--paper-muted);
 }
 
 .ink-pair-item.is-wrong {
-  border-color: #c53030;
-  background: rgba(197, 48, 48, 0.08);
+  border-color: var(--wrong);
+  background: var(--wrong-bg);
 }
 
 .ink-pair-foot {
@@ -978,7 +978,7 @@
 }
 
 .ink-metric-fill.tone-warm {
-  background: #b7791f;
+  background: var(--warn);
 }
 
 .ink-metric-fill.tone-quiet {

@@ -23,6 +23,7 @@ function writeStoredFlag(key: string, value: boolean): void {
 
 const uiDark = ref(false);
 const paperDark = ref(false);
+const isDark = ref(false);
 let initialized = false;
 
 function applyThemeAttributes(): void {
@@ -35,44 +36,55 @@ function applyThemeAttributes(): void {
 export function initTheme(): void {
   if (initialized) return;
   initialized = true;
-  uiDark.value = readStoredFlag(UI_DARK_KEY);
-  paperDark.value = readStoredFlag(PAPER_DARK_KEY);
+  const storedDark = readStoredFlag(UI_DARK_KEY) || readStoredFlag(PAPER_DARK_KEY);
+  uiDark.value = storedDark;
+  paperDark.value = storedDark;
+  isDark.value = storedDark;
   applyThemeAttributes();
 }
 
-export function setUiDark(value: boolean): void {
+export function setDark(value: boolean): void {
   initTheme();
-  if (uiDark.value === value) return;
+  if (isDark.value === value && uiDark.value === value && paperDark.value === value) return;
+  isDark.value = value;
   uiDark.value = value;
-  writeStoredFlag(UI_DARK_KEY, value);
-  applyThemeAttributes();
-}
-
-export function setPaperDark(value: boolean): void {
-  initTheme();
-  if (paperDark.value === value) return;
   paperDark.value = value;
+  writeStoredFlag(UI_DARK_KEY, value);
   writeStoredFlag(PAPER_DARK_KEY, value);
   applyThemeAttributes();
 }
 
-export function toggleUiDark(): void {
+export function setUiDark(value: boolean): void {
+  setDark(value);
+}
+
+export function setPaperDark(value: boolean): void {
+  setDark(value);
+}
+
+export function toggleDark(): void {
   initTheme();
-  setUiDark(!uiDark.value);
+  setDark(!isDark.value);
+}
+
+export function toggleUiDark(): void {
+  toggleDark();
 }
 
 export function togglePaperDark(): void {
-  initTheme();
-  setPaperDark(!paperDark.value);
+  toggleDark();
 }
 
 export function useTheme() {
   initTheme();
   return {
+    isDark: readonly(isDark),
     uiDark: readonly(uiDark),
     paperDark: readonly(paperDark),
+    setDark,
     setUiDark,
     setPaperDark,
+    toggleDark,
     toggleUiDark,
     togglePaperDark,
   };

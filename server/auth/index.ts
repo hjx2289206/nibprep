@@ -413,7 +413,7 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
       reply.code(401).send({
         error: 'AUTH_REQUIRED',
         pairingRequired: true,
-        message: '请先完成设备配对。',
+        message: '请先登录或注册账号。',
       });
       return;
     }
@@ -431,7 +431,7 @@ export function registerAuth(app: FastifyInstance, db: DbClient, env: NodeJS.Pro
           reply.code(401).send({
             error,
             pairingRequired: true,
-            message: '设备会话无效或已失效，请重新配对。',
+            message: '当前会话已失效，请重新登录。',
           });
           return;
         }

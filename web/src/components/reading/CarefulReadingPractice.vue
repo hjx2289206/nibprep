@@ -243,7 +243,7 @@ defineExpose({ isWritingNow, getScrollState, restoreScrollState });
   gap: 0;
   min-width: 0;
   min-height: 100%;
-  padding: 2px 2px 76px;
+  padding: 2px 2px 124px;
   font-size: 15.5px;
   line-height: 1.65;
   --rp-font: 15.5px;

@@ -90,6 +90,15 @@ const isPaired = computed(
   () => status.value?.mode === 'paired' || status.value?.mode === 'test_bypass',
 );
 const pairingConfigured = computed(() => status.value?.pairingConfigured !== false);
+const showPairingTab = computed(
+  () => pairingConfigured.value || route.path === '/pair' || route.query.tab === 'pair',
+);
+
+watch(showPairingTab, (visible) => {
+  if (!visible && activeTab.value === 'pair') {
+    activeTab.value = 'login';
+  }
+});
 
 const canSubmitLogin = computed(
   () => !submitting.value && loginIdentifier.value.trim().length > 0 && loginPassword.value.length > 0,
@@ -292,6 +301,7 @@ onMounted(async () => {
             注册账号
           </button>
           <button
+            v-if="showPairingTab"
             type="button"
             role="tab"
             class="auth-tab"

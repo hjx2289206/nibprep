@@ -445,9 +445,12 @@
   line-height: 1.4;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 780px) {
   .paper-page__toolbar {
+    flex-wrap: wrap;
+    overflow-x: visible;
     justify-content: flex-start;
+    row-gap: 0.25rem;
   }
 
   .paper-page__select {

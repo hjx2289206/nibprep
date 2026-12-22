@@ -113,6 +113,12 @@ const drawerTitle = computed(() =>
 );
 const firstDraftText = ref('The bridge built last year.');
 const secondDraftText = ref('');
+function countEnglishWords(text: string): number {
+  const matches = text.trim().match(/[A-Za-z0-9]+(?:['’-][A-Za-z0-9]+)*/g);
+  return matches ? matches.length : 0;
+}
+const firstDraftWordCount = computed(() => countEnglishWords(firstDraftText.value));
+const secondDraftWordCount = computed(() => countEnglishWords(secondDraftText.value));
 const firstDraftSubmitted = ref(false);
 const firstEval = ref<EvalRes | null>(null);
 const secondEval = ref<EvalRes | null>(null);
@@ -873,7 +879,7 @@ async function submitSecondDraft() {
       draftStage: 'second',
     });
     await sceneCtl.notifyUserInteraction();
-    toast.value = '完成';
+    toast.value = '二稿复核完成。';
   } catch {
     toast.value = '二稿提交失败，请重试。';
   } finally {
@@ -1163,13 +1169,18 @@ async function submitSecondDraft() {
         class="writing-confirm panel p-4"
         aria-labelledby="draft-confirm-label"
       >
-        <label id="draft-confirm-label" for="first-draft-text" class="block text-xs font-semibold text-stone-700">
-          {{ inputMode === 'handwriting' ? '已确认文本（提交后不可改）' : '初稿文本' }}
-        </label>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <label id="draft-confirm-label" for="first-draft-text" class="block text-xs font-semibold text-stone-700">
+            {{ inputMode === 'handwriting' ? '已确认文本（提交后不可改）' : '初稿文本' }}
+          </label>
+          <span class="text-xs text-stone-500" data-testid="first-draft-word-count">
+            已写 {{ firstDraftWordCount }} 词<template v-if="activeQuestionType !== 'zh_en'"> · 建议 120–180 词</template>
+          </span>
+        </div>
         <textarea
           id="first-draft-text"
           v-model="firstDraftText"
-          rows="4"
+          rows="7"
           :disabled="firstDraftSubmitted || inputMode === 'handwriting'"
           class="paper-lines paper-serif mt-2 w-full rounded-xl border border-stone-300 bg-paper p-3 text-sm disabled:opacity-60"
           @input="handleFirstDraftInput"
@@ -1190,7 +1201,10 @@ async function submitSecondDraft() {
       <!-- Independent Second Draft Revision (W01 & A07) -->
       <section v-if="firstDraftSubmitted" class="writing-revision panel min-w-0 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="text-sm font-bold text-stone-900">二稿订正（不改原稿）</div>
+          <div class="flex items-baseline gap-2">
+            <div class="text-sm font-bold text-stone-900">二稿订正（不改原稿）</div>
+            <span class="text-xs text-stone-500">已写 {{ secondDraftWordCount }} 词</span>
+          </div>
           <div class="flex flex-wrap items-center gap-2">
             <button
               v-if="firstEval && firstEval.topIssues.length > 0"
@@ -1352,6 +1366,7 @@ async function submitSecondDraft() {
   grid-template-columns: minmax(0, 1fr);
   gap: 0.9rem;
   align-items: start;
+  align-content: start;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;

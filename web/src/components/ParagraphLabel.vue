@@ -108,9 +108,10 @@ function handleClick(event: MouseEvent) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.22rem;
   min-width: 1.45rem;
   min-height: 1.25rem;
-  padding: 0 0.3rem;
+  padding: 0 0.32rem;
   border: 0;
   border-radius: 4px;
   background: var(--brand);
@@ -152,17 +153,15 @@ function handleClick(event: MouseEvent) {
 }
 
 .paragraph-label__nos {
-  position: absolute;
-  right: -0.38rem;
-  bottom: -0.4rem;
+  position: relative;
   z-index: 1;
-  padding: 0 1px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--paper-surface) 92%, transparent);
+  padding: 1px 3px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--paper-surface) 90%, transparent);
   color: var(--paper-ink);
-  font-size: 7.5px;
+  font-size: 9px;
   font-weight: 700;
-  line-height: 1;
+  line-height: 1.1;
   white-space: nowrap;
 }
 

@@ -78,12 +78,12 @@ html[data-ui-dark="true"] {
   --ui-subtle: #262522;
   --ui-ink: #eae6de;
   --ui-ink-soft: #b8b2a6;
-  --ui-muted: #868076;
+  --ui-muted: #9c958a;
   --ui-border: #32302b;
   --ui-border-soft: #272521;
-  --ui-brand: #e7e3da;
-  --ui-brand-hover: #f6f3ec;
-  --ui-brand-fg: #181715;
+  --ui-brand: #455878;
+  --ui-brand-hover: #53698e;
+  --ui-brand-fg: #f7f5f0;
   --ui-select-bg: #2e2c28;
   --ui-select-bd: #9b9589;
   --ui-select-fg: #f3f0e8;
@@ -100,8 +100,8 @@ html[data-paper-dark="true"] {
   --paper-subtle: #24231f;
   --paper-hover: #252420;
   --paper-ink: #e5e1d8;
-  --paper-ink-soft: #b3ada2;
-  --paper-muted: #847e74;
+  --paper-ink-soft: #b8b2a6;
+  --paper-muted: #9e978b;
   --paper-rule: #322f2a;
   --paper-rule-soft: #272521;
   --paper-line: rgba(168, 158, 140, 0.22);
@@ -127,9 +127,9 @@ html[data-paper-dark="true"] {
   --ai: #968ff0;
   --ai-soft: rgba(150, 143, 240, 0.14);
   --ai-bd: rgba(150, 143, 240, 0.36);
-  --brand: #e7e3da;
-  --brand-hover: #f6f3ec;
-  --brand-fg: #181715;
+  --brand: #455878;
+  --brand-hover: #53698e;
+  --brand-fg: #f7f5f0;
   --stylus-blue: #7ab0fa;
   --stylus-black: #dcd7cc;
 }
@@ -288,7 +288,7 @@ html[data-paper-dark="true"] {
   .paper-drawer {
     color-scheme: light;
   }
-  html[data-paper-dark="true"] :is(.page-shell, .paper-shell, .mobile-review, .paper-drawer) {
+  html[data-paper-dark="true"] :is(.page-shell, .paper-shell, .mobile-review, .paper-drawer, .vocab-popover, [role="dialog"]) {
     color-scheme: dark;
   }
   body {
@@ -1192,8 +1192,13 @@ html[data-paper-dark="true"] {
 .app-nav-shell.is-exam-gate .app-nav-inner {
   justify-content: flex-start;
 }
+.app-nav-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex: none;
+}
 .app-nav-settings {
-  margin-left: 0.25rem;
   border: 1px solid var(--ui-border-soft);
   border-radius: 50%;
   color: var(--ui-ink);
@@ -1461,41 +1466,61 @@ html[data-paper-dark="true"] {
 .app-frame.nav-embedded.has-topbar .app-main {
   padding-top: 0;
 }
-html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer) :is(.bg-amber-50, .bg-amber-50\/60, .bg-amber-50\/70, .bg-amber-100) {
+html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobile-review, .vocab-popover, [role="dialog"], .exam-stage, .exam-booklet) :is(.bg-white, .bg-white\/95) {
+  background-color: var(--paper-surface) !important;
+  color: var(--paper-ink) !important;
+}
+html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobile-review, .vocab-popover, [role="dialog"], .exam-stage, .exam-booklet) :is(.bg-stone-50) {
+  background-color: var(--paper-hover) !important;
+  color: var(--paper-ink) !important;
+}
+html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobile-review, .vocab-popover, [role="dialog"], .exam-stage, .exam-booklet) :is(.bg-amber-50, .bg-amber-50\/60, .bg-amber-50\/70, .bg-amber-100) {
   background-color: var(--warn-bg) !important;
   border-color: var(--warn-bd) !important;
   color: var(--paper-ink) !important;
 }
-html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer) :is(.bg-stone-100, .bg-stone-200) {
+html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobile-review, .vocab-popover, [role="dialog"], .exam-stage, .exam-booklet) :is(.bg-stone-100, .bg-stone-100\/70, .bg-stone-200) {
   background-color: var(--paper-subtle) !important;
   border-color: var(--paper-rule) !important;
   color: var(--paper-ink-soft) !important;
 }
-html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer) :is(.bg-emerald-100) {
+html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobile-review, .vocab-popover, [role="dialog"], .exam-stage, .exam-booklet) :is(.bg-emerald-50, .bg-emerald-100) {
   background-color: var(--correct-bg) !important;
+  border-color: var(--correct-bd) !important;
   color: var(--correct) !important;
 }
-html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer) :is(.bg-red-50, .bg-red-100) {
+html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobile-review, .vocab-popover, [role="dialog"], .exam-stage, .exam-booklet) :is(.bg-indigo-50, .bg-indigo-100, .bg-sky-50) {
+  background-color: var(--ai-soft) !important;
+  border-color: var(--ai-bd) !important;
+  color: var(--ai) !important;
+}
+html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobile-review, .vocab-popover, [role="dialog"], .exam-stage, .exam-booklet) :is(.bg-red-50, .bg-red-100) {
   background-color: var(--wrong-bg) !important;
   border-color: var(--wrong-bd) !important;
   color: var(--wrong) !important;
 }
-html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer) :is(.text-stone-900, .text-stone-800, .text-amber-950) {
+html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobile-review, .vocab-popover, [role="dialog"], .exam-stage, .exam-booklet) :is(.text-stone-900, .text-stone-800, .text-amber-950) {
   color: var(--paper-ink) !important;
 }
-html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer) :is(.text-stone-700, .text-stone-600, .text-amber-900) {
+html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobile-review, .vocab-popover, [role="dialog"], .exam-stage, .exam-booklet) :is(.text-stone-700, .text-stone-600, .text-amber-900) {
   color: var(--paper-ink-soft) !important;
 }
-html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer) :is(.text-stone-500) {
+html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobile-review, .vocab-popover, [role="dialog"], .exam-stage, .exam-booklet) :is(.text-stone-500) {
   color: var(--paper-muted) !important;
 }
-html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer) :is(.text-emerald-900, .text-emerald-800) {
+html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobile-review, .vocab-popover, [role="dialog"], .exam-stage, .exam-booklet) :is(.text-amber-800) {
+  color: var(--warn) !important;
+}
+html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobile-review, .vocab-popover, [role="dialog"], .exam-stage, .exam-booklet) :is(.text-emerald-900, .text-emerald-800, .text-emerald-700) {
   color: var(--correct) !important;
 }
-html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer) :is(.text-red-900, .text-red-800) {
+html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobile-review, .vocab-popover, [role="dialog"], .exam-stage, .exam-booklet) :is(.text-red-900, .text-red-800, .text-red-700) {
   color: var(--wrong) !important;
 }
-html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer) :is(.border-stone-200, .border-stone-300, .border-amber-200, .border-amber-300, .border-emerald-200) {
+html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobile-review, .vocab-popover, [role="dialog"], .exam-stage, .exam-booklet) :is(.text-indigo-800, .text-indigo-700, .text-sky-700) {
+  color: var(--ai) !important;
+}
+html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobile-review, .vocab-popover, [role="dialog"], .exam-stage, .exam-booklet) :is(.border-stone-100, .border-stone-200, .border-stone-300, .border-amber-200, .border-amber-300, .border-amber-400, .border-emerald-200, .border-red-200) {
   border-color: var(--paper-rule) !important;
 }
 
@@ -1593,8 +1618,9 @@ html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer) :is(.
 
 .practice-focus-exit {
   position: fixed;
-  top: 0.65rem;
-  right: 0.75rem;
+  top: 0.35rem;
+  left: max(0.5rem, env(safe-area-inset-left));
+  right: auto;
   z-index: 60;
   padding: 0.3rem 0.68rem;
   border-radius: 999px;

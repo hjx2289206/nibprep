@@ -47,6 +47,15 @@ interface VocabCardEntry extends VocabEntry {
 const route = useRoute();
 const router = useRouter();
 
+function goBack() {
+  const historyState = window.history.state as { back?: string | null } | null;
+  if (historyState?.back) {
+    router.back();
+    return;
+  }
+  void router.push('/mistakes');
+}
+
 const tracks = ref<MobileTrack[]>([]);
 const loading = ref(true);
 const loadError = ref('');
@@ -575,15 +584,16 @@ onBeforeUnmount(() => {
   <div class="mobile-review mobile-intensive" :class="{ 'is-embedded': props.embedded }" data-page="mobile-intensive">
     <header class="intensive-head">
       <div class="intensive-head__row">
-        <RouterLink
+        <button
           v-if="!props.embedded"
-          to="/mistakes"
+          type="button"
           class="mobile-icon-btn"
-          aria-label="返回错题"
-          title="返回错题"
+          aria-label="返回"
+          title="返回"
+          @click="goBack"
         >
           <ArrowLeft aria-hidden="true" />
-        </RouterLink>
+        </button>
         <h1>口袋精听</h1>
         <RouterLink
           v-if="!props.embedded"

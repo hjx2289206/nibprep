@@ -1493,7 +1493,7 @@ onBeforeUnmount(() => {
   width: 100%;
   max-width: 44rem;
   margin-inline: auto;
-  padding: clamp(1rem, 3vw, 2.2rem) 1rem 2rem;
+  padding: clamp(1rem, 3vw, 2.2rem) 1rem calc(7.5rem + env(safe-area-inset-bottom));
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -1964,8 +1964,8 @@ onBeforeUnmount(() => {
 }
 
 .study-audio-pill.is-playing {
-  border-color: var(--ink-blue, #1e4e8c);
-  color: var(--ink-blue, #1e4e8c);
+  border-color: var(--stylus-blue);
+  color: var(--stylus-blue);
 }
 
 .study-clip-err {
@@ -2078,7 +2078,7 @@ onBeforeUnmount(() => {
 }
 
 .study-family-dot.is-reviewing {
-  background: var(--ink-blue, #1e4e8c);
+  background: var(--stylus-blue);
 }
 
 .study-family-dot.is-learning {
@@ -2263,7 +2263,7 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   gap: 0.22rem;
-  color: var(--ink-blue, #1e4e8c);
+  color: var(--stylus-blue);
   font-weight: 600;
   text-decoration: none;
   font-size: 0.75rem;

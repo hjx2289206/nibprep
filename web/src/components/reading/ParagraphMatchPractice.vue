@@ -334,6 +334,10 @@ async function goPage(next: number) {
   pageIndex.value = clamped;
   gridOpen.value = false;
   await nextTick();
+  const sheet = paperWrapRef.value?.querySelector('.paper-page__sheet');
+  if (sheet instanceof HTMLElement && sheet.scrollTop > 0) {
+    sheet.scrollTo({ top: 0, behavior: 'smooth' });
+  }
   paperWrapRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
@@ -797,7 +801,7 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
   min-width: 0;
   min-height: 0;
-  scroll-margin-top: 3.6rem;
+  scroll-margin-top: 6.2rem;
 }
 
 .match-measure-host {

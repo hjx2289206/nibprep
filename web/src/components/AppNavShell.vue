@@ -11,6 +11,7 @@ import {
 } from 'lucide-vue-next';
 import { useDeviceLayout } from '../composables/useDeviceLayout';
 import { useExamNavStore } from '../stores/navigation';
+import ThemeToggle from './ThemeToggle.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -63,7 +64,11 @@ function isCurrent(path: string) {
 }
 
 function isMobileTabCurrent(tab: string) {
-  return route.path === tab || (tab === '/mistakes' && route.path === '/intensive');
+  if (route.path === '/intensive') {
+    if (route.query.from === '/today') return tab === '/today';
+    return tab === '/mistakes';
+  }
+  return route.path === tab;
 }
 
 function goBack() {
@@ -125,15 +130,18 @@ function exitExam() {
           </button>
           <span v-if="routeTitle" class="app-nav-title">{{ routeTitle }}</span>
         </div>
-        <RouterLink
-          to="/settings"
-          class="app-nav-action app-nav-settings"
-          aria-label="我的与设置"
-          title="我的与设置"
-          :class="{ 'is-current': isSettingsCurrent }"
-        >
-          <CircleUser class="app-nav-icon" aria-hidden="true" />
-        </RouterLink>
+        <div class="app-nav-right">
+          <ThemeToggle compact />
+          <RouterLink
+            to="/settings"
+            class="app-nav-action app-nav-settings"
+            aria-label="我的与设置"
+            title="我的与设置"
+            :class="{ 'is-current': isSettingsCurrent }"
+          >
+            <CircleUser class="app-nav-icon" aria-hidden="true" />
+          </RouterLink>
+        </div>
       </template>
 
       <template v-else>
@@ -153,15 +161,18 @@ function exitExam() {
             {{ item.label }}
           </RouterLink>
         </nav>
-        <RouterLink
-          to="/settings"
-          class="app-nav-action app-nav-settings"
-          aria-label="我的与设置"
-          title="我的与设置"
-          :class="{ 'is-current': isSettingsCurrent }"
-        >
-          <CircleUser class="app-nav-icon" aria-hidden="true" />
-        </RouterLink>
+        <div class="app-nav-right">
+          <ThemeToggle compact />
+          <RouterLink
+            to="/settings"
+            class="app-nav-action app-nav-settings"
+            aria-label="我的与设置"
+            title="我的与设置"
+            :class="{ 'is-current': isSettingsCurrent }"
+          >
+            <CircleUser class="app-nav-icon" aria-hidden="true" />
+          </RouterLink>
+        </div>
       </template>
     </div>
   </header>
