@@ -113,6 +113,7 @@ function exitExam() {
             <ArrowLeft class="app-nav-icon" aria-hidden="true" />
             <span>返回</span>
           </button>
+          <ThemeToggle compact />
         </div>
       </template>
 

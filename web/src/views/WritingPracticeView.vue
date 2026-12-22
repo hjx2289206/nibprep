@@ -27,6 +27,8 @@ import {
   X,
 } from 'lucide-vue-next';
 import { apiRequest, makeActionId } from '../api/client';
+import { usePracticeFocusMode } from '../composables/usePracticeFocusMode';
+import { usePracticeShortcuts } from '../composables/usePracticeShortcuts';
 import AnswerSheet, { type WritingStrokeDelta } from '../components/AnswerSheet.vue';
 import PaperIconBtn from '../components/PaperIconBtn.vue';
 import PracticeDrawer from '../components/PracticeDrawer.vue';
@@ -103,7 +105,26 @@ const fixtures = ref<Day3FixturesRes | null>(null);
 const officialSubjectiveItems = ref<OfficialSubjectiveItem[]>([]);
 const selectedMode = ref('');
 const loaded = ref(false);
-const inputMode = ref<'handwriting' | 'keyboard'>('handwriting');
+const inputMode = ref<'handwriting' | 'keyboard'>(
+  typeof window !== 'undefined' && window.innerWidth <= 640 ? 'keyboard' : 'handwriting',
+);
+const { isFocused: writingFocused, toggleFocus: toggleWritingFocus, exitFocus: exitWritingFocus } =
+  usePracticeFocusMode();
+usePracticeShortcuts({
+  enabled: () => loaded.value,
+  onToggleFocus: toggleWritingFocus,
+  onEscape: () => {
+    if (confirmOpen.value) {
+      closeSubmitConfirm();
+      return;
+    }
+    if (drawerOpen.value) {
+      drawerOpen.value = false;
+      return;
+    }
+    if (writingFocused.value) exitWritingFocus();
+  },
+});
 const attemptId = ref('');
 const hintStep = ref(0);
 const drawerOpen = ref(false);
@@ -939,6 +960,16 @@ async function submitSecondDraft() {
           <Sparkles class="h-3.5 w-3.5" aria-hidden="true" />
           AI 讲解已暂缓 · 停笔后展示
         </button>
+        <button
+          v-if="attemptId"
+          type="button"
+          class="btn-muted"
+          :aria-pressed="writingFocused"
+          data-practice-focus-toggle
+          @click="toggleWritingFocus"
+        >
+          专注
+        </button>
         <PracticeTimer v-if="attemptId" :attempt-id="attemptId" />
         <PaperIconBtn
           label="AI 讲解"
@@ -1309,11 +1340,11 @@ async function submitSecondDraft() {
             </PaperIconBtn>
           </header>
           <p class="writing-confirm-tip">
-            系统不会自动识别手写内容，请对照手写稿录入或核对确认文本；提交后不可修改。
+            请核对最终提交文本，提交后初稿不可修改。
           </p>
           <p v-if="submitError" class="writing-confirm-error" role="alert">{{ submitError }}</p>
           <label id="draft-confirm-label" for="first-draft-text" class="block text-xs font-semibold text-stone-700">
-            提交文本（提交后不可改）
+            作文 / 译文内容
           </label>
           <textarea
             id="first-draft-text"
@@ -1351,7 +1382,7 @@ async function submitSecondDraft() {
             :attempt-id="attemptId || undefined"
             :purpose="activeQuestionType === 'zh_en' ? 'translation_review' : 'essay_annotation'"
             :content-scopes="['essay_photo']"
-            title="手写稿拍照识别（可选，仅作待核对草稿）"
+            title="拍照转文字（可选，仅作待核对草稿）"
             @apply-draft="applyVisionDraft"
           />
         </section>

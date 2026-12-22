@@ -20,7 +20,7 @@ import {
   ref,
   watch,
 } from 'vue';
-import { useRoute } from 'vue-router';
+import { RouterLink, useRoute } from 'vue-router';
 import { Lightbulb, RotateCcw, Sparkles } from 'lucide-vue-next';
 import { PAGE_ACTIONS } from '@shared/ai/pageActionConstants';
 import { usePracticeFocusMode } from '../composables/usePracticeFocusMode';
@@ -1128,6 +1128,29 @@ async function checkWholeMaterial() {
   }
 }
 
+const hasWrongChecked = computed(() =>
+  allQuestions.value.some((q) => q.isChecked && q.isCorrect === false),
+);
+const allChecked = computed(
+  () => allQuestions.value.length > 0 && allQuestions.value.every((q) => q.isChecked),
+);
+
+function confirmRestartAttempt() {
+  if (!selectedFixture.value) return;
+  const hasUncheckedDraft = allQuestions.value.some((q) => Boolean(q.draftAnswer) && !q.isChecked);
+  if (hasUncheckedDraft && typeof window !== 'undefined') {
+    const ok = window.confirm('当前有尚未核对的作答，确定清空并再做一遍吗？');
+    if (!ok) return;
+  }
+  void loadOrStartAttempt(selectedFixture.value, true);
+}
+
+function jumpToCarefulTarget(target: 'questions' | 'passage') {
+  const selector = target === 'questions' ? '[data-question-id]' : '[data-paragraph-id]';
+  const el = document.querySelector<HTMLElement>(selector);
+  el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 const GUIDANCE_SOURCE_LABELS: Record<GuidanceSourceKind, string> = {
   official_human_reviewed: '人工复核解析',
   system_authored_unreviewed: '系统编写解析 · 未经人工复核',
@@ -1531,16 +1554,15 @@ watch(
         >
           <option v-if="!selectedFixture" disabled value="">加载中…</option>
           <optgroup
-            v-if="routeCatalog.length"
+            v-if="openRouteReadings.length"
             :label="routeMode === 'match' ? '2025 年真题 · 段落匹配' : '2025 年真题 · 仔细阅读'"
           >
             <option
-              v-for="m in routeCatalog"
+              v-for="m in openRouteReadings"
               :key="readingOptionValue(m)"
               :value="readingOptionValue(m)"
-              :disabled="!m.publishable"
             >
-              {{ paperOption(m.label, m.title) }}{{ m.publishable ? '' : '（暂未开放）' }}
+              {{ paperOption(m.label, m.title) }}
             </option>
           </optgroup>
           <optgroup label="练习示例">
@@ -1573,24 +1595,60 @@ watch(
           <Sparkles class="h-3.5 w-3.5" aria-hidden="true" />
           AI 讲解已暂缓 · 停笔后展示
         </button>
+        <button
+          v-if="attemptData && materialMode === 'careful' && !isLandscape"
+          type="button"
+          class="btn-muted reading-jump-btn"
+          @click="jumpToCarefulTarget('questions')"
+        >
+          去答题
+        </button>
+        <button
+          v-if="attemptData"
+          type="button"
+          class="btn-muted"
+          :aria-pressed="readingFocused"
+          data-practice-focus-toggle
+          @click="toggleReadingFocus"
+        >
+          专注
+        </button>
         <PracticeTimer v-if="attemptData" :attempt-id="attemptData.attempt.attemptId" />
         <button
           type="button"
           class="btn-muted reading-reload"
-          aria-label="重新挑战"
-          title="重新挑战"
+          aria-label="再做一遍"
+          title="再做一遍"
           :disabled="!selectedFixture"
-          @click="loadOrStartAttempt(selectedFixture, true)"
+          @click="confirmRestartAttempt"
         >
           <RotateCcw class="h-3.5 w-3.5" aria-hidden="true" />
-          <span>重做</span>
+          <span>再做一遍</span>
         </button>
       </div>
     </header>
 
     <div v-if="statusToast" class="reading-toast" role="status">
       <span>{{ statusToast }}</span>
-      <button type="button" class="underline" @click="statusToast = ''">关闭</button>
+      <div class="flex shrink-0 items-center gap-2">
+        <RouterLink
+          v-if="allChecked && hasWrongChecked"
+          to="/mistakes"
+          class="font-semibold text-indigo-700 underline"
+          data-reading-review-mistakes
+        >
+          看错题
+        </RouterLink>
+        <button
+          v-if="allChecked && canNextReading"
+          type="button"
+          class="font-semibold underline"
+          @click="goAdjacentReading(1)"
+        >
+          下一篇
+        </button>
+        <button type="button" class="underline" @click="statusToast = ''">关闭</button>
+      </div>
     </div>
 
     <template v-if="attemptData && currentQuestion">

@@ -819,6 +819,16 @@ function clearActiveBlank() {
           <Sparkles class="h-3.5 w-3.5" aria-hidden="true" />
           AI 讲解已暂缓 · 展示
         </button>
+        <button
+          v-if="attemptId"
+          type="button"
+          class="btn-muted"
+          :aria-pressed="slotFocused"
+          data-practice-focus-toggle
+          @click="toggleSlotFocus"
+        >
+          专注
+        </button>
         <PracticeTimer v-if="attemptId" :attempt-id="attemptId" />
         <PaperIconBtn
           label="AI 讲解"

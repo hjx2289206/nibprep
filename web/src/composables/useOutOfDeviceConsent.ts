@@ -98,12 +98,12 @@ export function examInkConsentRequest(): OutOfDeviceConsentRequest {
     title: '模考手写笔迹将同步到服务器',
     contentSummary: [
       '模考答题卡上的手写笔迹（含笔画坐标、颜色、粗细）',
-      '对应场次编号、答题卡题目锚点与交卷快照',
+      '对应场次编号与模考答卷记录',
     ],
-    purpose: '开考后按考场协议保存答题卡，并保证交卷快照与重连恢复完整。',
+    purpose: '答卷和手写笔迹将保存到 InkPrep 服务器，用于掉线后继续作答与交卷核对。',
     destination: outOfDeviceDestination(),
     modeNote:
-      '不同意时不会开始模考；你仍可使用普通练习（笔迹仅保存在当前设备本机），不会静默丢稿。',
+      '不同意时不会开始模考；你仍可使用普通练习（笔迹仅保存在当前设备本机）。',
     declineLabel: '不同意，暂不开始模考',
     acceptLabel: '同意并继续',
   };

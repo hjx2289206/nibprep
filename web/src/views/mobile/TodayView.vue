@@ -17,7 +17,10 @@ import { apiRequest } from '../../api/client';
 import type { LearningStateResponse } from '@shared/learning/events';
 import { fetchLearningState } from '../../composables/useLearningTracker';
 import { formatLearningTime, learningEventRoute, resumeLabel } from '../../learningEvents';
+import { useDeviceLayout } from '../../composables/useDeviceLayout';
 import ThemeToggle from '../../components/ThemeToggle.vue';
+
+const { isCompact } = useDeviceLayout();
 
 const summary = ref<TodaySummary | null>(null);
 const learningState = ref<LearningStateResponse | null>(null);
@@ -109,7 +112,7 @@ onBeforeUnmount(() => {
         <span class="mobile-brand-sub">四级</span>
       </div>
       <span class="mobile-topbar-spacer"></span>
-      <ThemeToggle compact />
+      <ThemeToggle v-if="isCompact" compact />
       <RouterLink
         to="/settings"
         class="mobile-icon-btn"
@@ -137,8 +140,23 @@ onBeforeUnmount(() => {
         <h1 id="mobile-today-title">今日复习</h1>
       </section>
 
+      <section class="mobile-panel" aria-labelledby="mobile-quick-practice-title" data-today-quick-practice>
+        <div class="mobile-panel-head">
+          <h2 id="mobile-quick-practice-title">开始练题</h2>
+          <RouterLink :to="{ path: '/', query: { full: '1' } }" class="mobile-text-btn">全部套卷</RouterLink>
+        </div>
+        <div class="mobile-quick-practice-grid">
+          <RouterLink to="/practice" class="mobile-quick-chip">仔细阅读</RouterLink>
+          <RouterLink to="/listening" class="mobile-quick-chip">听力做题</RouterLink>
+          <RouterLink to="/matching" class="mobile-quick-chip">段落匹配</RouterLink>
+          <RouterLink to="/slots" class="mobile-quick-chip">选词填空</RouterLink>
+          <RouterLink to="/writing" class="mobile-quick-chip">写作翻译</RouterLink>
+          <RouterLink to="/exam" class="mobile-quick-chip">仿真模考</RouterLink>
+        </div>
+      </section>
+
       <section
-        v-if="recentFocus || learningState?.recordingPaused || summary"
+        v-if="recentFocus || summary?.resume || learningState?.recordingPaused"
         class="mobile-panel"
         aria-labelledby="mobile-continuation-title"
         data-mobile-continuation
@@ -179,17 +197,8 @@ onBeforeUnmount(() => {
           </RouterLink>
         </div>
         <div v-else class="mobile-resume-row">
-          <p class="mobile-empty-inline">
-            {{ learningState?.recordingPaused ? '记录已暂停' : '暂无精听记录' }}
-          </p>
-          <RouterLink
-            v-if="learningState?.recordingPaused"
-            to="/settings?tab=profile"
-            class="mobile-btn-secondary"
-          >
-            记录与隐私
-          </RouterLink>
-          <RouterLink v-else to="/intensive" class="mobile-btn-secondary">去精听</RouterLink>
+          <p class="mobile-empty-inline">记录已暂停</p>
+          <RouterLink to="/settings?tab=profile" class="mobile-btn-secondary">记录与隐私</RouterLink>
         </div>
       </section>
 
@@ -211,8 +220,13 @@ onBeforeUnmount(() => {
             </span>
             <span class="mobile-action-count" data-testid="today-due-count">{{ summary.dueCount }}</span>
             <span v-if="summary.vocabPlan" class="mobile-action-meta" data-testid="today-vocab-plan">
-              新学 {{ summary.vocabPlan.newDone }}/{{ summary.vocabPlan.newTarget }} · 复习
-              {{ summary.vocabPlan.reviewDone }}/{{ summary.vocabPlan.reviewTarget }}
+              <template v-if="summary.dueCount === 0 && summary.vocabPlan.newTarget > summary.vocabPlan.newDone">
+                今天新学 {{ summary.vocabPlan.newTarget - summary.vocabPlan.newDone }} 词
+              </template>
+              <template v-else>
+                新学 {{ summary.vocabPlan.newDone }}/{{ summary.vocabPlan.newTarget }} · 复习
+                {{ summary.vocabPlan.reviewDone }}/{{ summary.vocabPlan.reviewTarget }}
+              </template>
               <template v-if="summary.vocabPlan.streakDays > 0"> · 打卡 {{ summary.vocabPlan.streakDays }} 天</template>
             </span>
             <span class="mobile-action-cta">
@@ -241,7 +255,7 @@ onBeforeUnmount(() => {
             <span class="mobile-action-icon" aria-hidden="true">
               <Headphones />
             </span>
-            <span class="mobile-action-label">精听磨耳朵</span>
+            <span class="mobile-action-label">精听跟读</span>
             <span class="mobile-action-cta">
               去精听
               <ArrowRight aria-hidden="true" />

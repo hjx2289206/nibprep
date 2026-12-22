@@ -25,6 +25,7 @@ import {
   Zap,
 } from 'lucide-vue-next';
 import { apiRequest, makeActionId } from '../api/client';
+import ThemeToggle from '../components/ThemeToggle.vue';
 import { WebAudioSnippetPlayer } from '../stylus/webAudioSnippet';
 
 interface StudyContext {
@@ -790,6 +791,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="study-top-tools">
+        <ThemeToggle compact surface="paper" />
         <button
           type="button"
           class="study-chip-btn"
@@ -877,7 +879,7 @@ onBeforeUnmount(() => {
             </button>
           </div>
           <p v-if="cardStage === 'blind'" class="study-blind-tip">
-            先在脑中回想它的词义与常见搭配，再诚实选择「认识」或「不认识」
+            先回忆词义与常见搭配，再选择「认识」或「不认识」
           </p>
         </section>
 
@@ -957,7 +959,7 @@ onBeforeUnmount(() => {
             data-study-outcome-banner
           >
             <strong>已记为「{{ lastOutcome.label }}」</strong>
-            <span>{{ lastOutcome.scheduleText }} · 本轮稍后将再次盲测（还需过关 {{ lastOutcome.passesLeft }} 次）</span>
+            <span>{{ lastOutcome.scheduleText }} · 稍后会再次复习（还需巩固 {{ lastOutcome.passesLeft }} 次）</span>
           </div>
 
           <!-- 1) Multi-POS Senses + Inflections -->

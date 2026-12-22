@@ -1577,7 +1577,7 @@ html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobi
   overflow: auto;
 }
 .app-frame.nav-embedded .app-main > .paper-shell > .paper-bar {
-  padding-left: 5.5rem;
+  padding-left: 7.8rem;
 }
 .app-frame.nav-embedded .paper-bar.reading-topbar {
   top: 0;
@@ -1601,6 +1601,8 @@ html[data-paper-dark="true"] :is(.paper-shell, .page-shell, .paper-drawer, .mobi
   display: none;
 }
 .app-nav-shell.is-embedded .app-nav-left {
+  gap: 0.2rem;
+  padding-right: 0.25rem;
   border: 1px solid var(--ui-border-soft);
   border-radius: 2px;
   background-color: color-mix(in srgb, var(--ui-surface) 92%, transparent);

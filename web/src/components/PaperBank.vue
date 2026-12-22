@@ -666,4 +666,14 @@ function handleBankLookup(entry: WordEntry, event: MouseEvent) {
     gap: 0.04rem 0.55rem;
   }
 }
+@media (max-width: 640px) {
+  .paper-bank--stacked .paper-bank-side {
+    padding: 0.45rem 0.45rem 0.5rem;
+  }
+  .paper-bank--stacked .paper-word-bank {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.12rem 0.35rem;
+    font-size: 0.78rem;
+  }
+}
 </style>

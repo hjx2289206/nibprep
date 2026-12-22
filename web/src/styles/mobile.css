@@ -184,6 +184,34 @@
   min-height: 88px;
 }
 
+.mobile-quick-practice-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.mobile-quick-chip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 6px 8px;
+  border: 1px solid var(--mobile-line);
+  border-radius: 10px;
+  background: var(--mobile-bg);
+  color: var(--mobile-text);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-decoration: none;
+  text-align: center;
+}
+
+.mobile-quick-chip:hover {
+  border-color: var(--mobile-select-bd);
+  background: var(--mobile-select);
+}
+
 .mobile-today-footer {
   display: flex;
   justify-content: center;

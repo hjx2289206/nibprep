@@ -5,8 +5,11 @@ import type { MistakeCheckResult, ReviewItem } from '@shared/mobileReview';
 import { apiRequest } from '../../api/client';
 import MistakeCard from './MistakeCard.vue';
 import { trackChoice, trackLearning } from '../../composables/useLearningTracker';
+import { useDeviceLayout } from '../../composables/useDeviceLayout';
 import { LEARNING_EVENT_TYPE } from '@shared/learning/events';
 import ThemeToggle from '../../components/ThemeToggle.vue';
+
+const { isCompact } = useDeviceLayout();
 
 type FilterKey = 'all' | 'listening' | 'reading' | 'matching' | 'slots' | 'unsure';
 
@@ -189,7 +192,7 @@ async function toggleMaster(item: ReviewItem) {
         >
           精听
         </RouterLink>
-        <ThemeToggle v-if="!props.embedded" compact />
+        <ThemeToggle v-if="!props.embedded && isCompact" compact />
         <RouterLink
           v-if="!props.embedded"
           to="/settings"

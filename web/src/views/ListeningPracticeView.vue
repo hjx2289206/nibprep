@@ -2657,18 +2657,17 @@ async function lookupOptionWord(payload: {
           <optgroup v-for="paper in officialPaperCatalogs" :key="paper.paperId" :label="paper.label">
             <template v-for="section in paper.sections" :key="section.key">
               <option
+                v-if="section.ready || sectionPreviewAllowed(section, paper)"
                 :value="section.key"
-                :disabled="!section.ready && !sectionPreviewAllowed(section, paper)"
               >
-                {{ paper.label }} · {{ section.title }}（{{ sectionStatusLabel(section, paper) }}）
+                {{ section.title }}
               </option>
               <option
-                v-for="seg in section.segments"
+                v-for="seg in section.segments.filter((s) => s.publishable || segmentPreviewAllowed(s, paper))"
                 :key="paper.paperId + '|' + seg.segmentId"
                 :value="paper.paperId + '|' + seg.segmentId"
-                :disabled="!seg.publishable && !segmentPreviewAllowed(seg, paper)"
               >
-                {{ paper.label }} · {{ section.id }}节 · {{ segmentOptionText(seg) }}（{{ segmentStatusLabel(seg, paper) }}）
+                {{ section.id }}节 · {{ segmentOptionText(seg) }}
               </option>
             </template>
           </optgroup>
@@ -2697,6 +2696,16 @@ async function lookupOptionWord(payload: {
         >
           <Sparkles class="h-3.5 w-3.5" aria-hidden="true" />
           AI 讲解已暂缓 · 停笔后展示
+        </button>
+        <button
+          v-if="attemptData"
+          type="button"
+          class="listen-btn"
+          :aria-pressed="listeningFocused"
+          data-practice-focus-toggle
+          @click="toggleListeningFocus"
+        >
+          专注
         </button>
         <PracticeTimer v-if="attemptIdForPaper" :attempt-id="attemptIdForPaper" />
         <button

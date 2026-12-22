@@ -193,7 +193,7 @@ onMounted(() => {
             <BookOpen class="vsh-icon-md" aria-hidden="true" />
             <h2 class="vsh-book-title">{{ activeBook?.title || '四级真题核心高频词' }}</h2>
             <span class="vsh-source-pill">
-              {{ activeBook?.isDynamic ? '真题深度联动' : 'MIT 公开词库' }}
+              {{ activeBook?.isDynamic ? '真题深度联动' : '四级核心词库' }}
             </span>
           </div>
           <p class="vsh-book-desc">{{ activeBook?.subtitle }}</p>

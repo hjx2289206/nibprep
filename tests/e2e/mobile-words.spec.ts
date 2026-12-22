@@ -98,7 +98,7 @@ test.describe('Mobile Today & Words E2E (round 6, 390x844)', () => {
       await expect(page.getByRole('heading', { name: '今日复习', exact: true })).toBeVisible();
       await expect(page.getByTestId('today-due-count')).toHaveText('0');
       await expect(page.getByTestId('today-mistake-count')).toHaveText('0');
-      await expect(page.getByText('暂无精听记录')).toBeVisible();
+      await expect(page.locator('[data-today-quick-practice]')).toBeVisible();
       await expect(page.getByRole('link', { name: /开始背词/ })).toHaveAttribute('href', '/words');
       await expect(page.getByRole('link', { name: /重刷错题/ })).toHaveAttribute('href', '/mistakes');
       await expect(page.locator('[data-today-intensive-link]')).toHaveAttribute('href', '/intensive');

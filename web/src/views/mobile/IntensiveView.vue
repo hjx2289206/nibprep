@@ -18,10 +18,13 @@ import type { VocabEntry, VocabSense } from '../../api/practiceTypes';
 import ListeningTranscript from '../../components/ListeningTranscript.vue';
 import VocabPopover from '../../components/VocabPopover.vue';
 import { useListeningPlayer } from '../../composables/useListeningPlayer';
+import { useDeviceLayout } from '../../composables/useDeviceLayout';
 import { trackLearning } from '../../composables/useLearningTracker';
 import { LEARNING_EVENT_TYPE } from '@shared/learning/events';
+import ThemeToggle from '../../components/ThemeToggle.vue';
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false });
+const { isCompact } = useDeviceLayout();
 
 const RATES = [0.85, 1, 1.15] as const;
 
@@ -595,6 +598,7 @@ onBeforeUnmount(() => {
           <ArrowLeft aria-hidden="true" />
         </button>
         <h1>口袋精听</h1>
+        <ThemeToggle v-if="!props.embedded && isCompact" compact />
         <RouterLink
           v-if="!props.embedded"
           to="/settings"

@@ -33,6 +33,7 @@ import { fetchLearningState } from '../composables/useLearningTracker';
 import { queuePaperScene, useAiStore } from '../stores/ai';
 import { formatPaperItemLabel } from '../components/ai/harness';
 import AiChatThread from '../components/ai/AiChatThread.vue';
+import ThemeToggle from '../components/ThemeToggle.vue';
 import AiChatComposer from '../components/ai/AiChatComposer.vue';
 import AiWorkspaceView from './AiWorkspaceView.vue';
 import VisionDraftAssist from '../components/ai/VisionDraftAssist.vue';
@@ -41,7 +42,7 @@ import type { UiAskAiRequest } from '../components/ai/workspaceContext';
 const route = useRoute();
 const router = useRouter();
 const aiStore = useAiStore();
-const { isDesktop } = useDeviceLayout();
+const { isDesktop, isCompact } = useDeviceLayout();
 
 const sessions = ref<AiSession[]>([]);
 const sessionsLoading = ref(false);
@@ -95,16 +96,16 @@ const starterCards = computed<StarterCard[]>(() => {
   }
   cards.push({
     id: 'weakness-radar',
-    tag: '错因雷达',
+    tag: '讲一道错题',
     title: '诊断近期薄弱项并出 5 分钟微练',
-    desc: '按四维学情定位反复失分点，生成互动专项训练',
+    desc: '结合近期错题找出失分点，生成 5 分钟专项练习',
     prompt: '请读取我最近的学习记录与错题画像，诊断最容易提分的 1-2 个薄弱点，并为我创建一个 5 分钟互动微训练工作区。',
     icon: 'sparkles',
   });
   cards.push({
     id: 'listening-microscope',
-    tag: '听觉显微镜',
-    title: '真题原音辨音陷阱与精听训练',
+    tag: '练一句听力',
+    title: '真题原音精听与连读辨音',
     desc: '针对听不清的转折句、连读弱读做变速精听听写',
     prompt: '帮我找出最近听力里反复重听或易错的句子，用真实原音做一个精听与连读弱读辨音练习。',
     icon: 'headphones',
@@ -577,6 +578,7 @@ onBeforeUnmount(() => {
           </p>
         </div>
         <div class="ai-chat-top-actions">
+          <ThemeToggle v-if="isCompact" compact />
           <button
             type="button"
             class="btn-muted ai-chat-icon-action ai-chat-history-btn"

@@ -688,7 +688,7 @@ test.describe('InkPrep 2025 Day 3 & 3.5 Browser E2E (W01 Freeze/Reload, T01 Slot
     await page.getByRole('button', { name: '提交批改', exact: true }).click();
     const translationConfirm = page.getByRole('dialog', { name: '确认提交文本' });
     await expect(translationConfirm).toBeVisible();
-    await expect(translationConfirm.getByText('提交文本（提交后不可改）')).toBeVisible();
+    await expect(translationConfirm.getByText(/提交后初稿不可修改/)).toBeVisible();
     const translationConfirmText = translationConfirm.locator('textarea');
     // Official translation has no prefilled/stroke-recognized text: confirmation starts empty.
     await expect(translationConfirmText).toHaveValue('');

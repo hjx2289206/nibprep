@@ -21,9 +21,12 @@ import { apiRequest, makeActionId } from '../../api/client';
 import CueAudioPlayer from '../../components/shared/CueAudioPlayer.vue';
 import VocabStudyHub from '../../components/review/VocabStudyHub.vue';
 import { trackLearning } from '../../composables/useLearningTracker';
+import { useDeviceLayout } from '../../composables/useDeviceLayout';
 import { LEARNING_EVENT_TYPE } from '@shared/learning/events';
+import ThemeToggle from '../../components/ThemeToggle.vue';
 
 const props = withDefaults(defineProps<{ embedded?: boolean }>(), { embedded: false });
+const { isCompact } = useDeviceLayout();
 
 const STAGE_LABELS = ['新词 / 重学', '初识', '巩固', '熟悉', '牢记', '已掌握'] as const;
 // Unified SRS preview labels matching computeNextWordSrs().
@@ -491,6 +494,7 @@ onBeforeUnmount(() => {
         <h1>{{ headingText }}</h1>
         <span class="mobile-words-progress" data-testid="words-progress">{{ progressText }}</span>
       </div>
+      <ThemeToggle v-if="!props.embedded && isCompact" compact />
       <RouterLink
         v-if="!props.embedded"
         to="/settings"
