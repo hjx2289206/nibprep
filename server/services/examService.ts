@@ -757,8 +757,8 @@ export async function getExamAttemptState(params: {
       }
     }
   
-    // Early or normal submission always presents a read-only FINISHED clock for review.
-    if (status === 'submitted' && clock.phase !== 'FINISHED') {
+    // Early, normal submission, or aborted exam always presents a read-only FINISHED clock.
+    if ((status === 'submitted' || status === 'aborted') && clock.phase !== 'FINISHED') {
       clock = {
         ...clock,
         phase: 'FINISHED',
@@ -780,7 +780,7 @@ export async function getExamAttemptState(params: {
       (!params.tabLeaseToken || params.tabLeaseToken !== String(attempt.tab_lease_token));
   
     const hideSealed =
-      status !== 'submitted' && clock.phase === 'FINISHED';
+      status === 'aborted' || (status !== 'submitted' && clock.phase === 'FINISHED');
   
     const answers: Array<{ item_id: string; draft_answer: string | null; draft_text: string | null }> = hideSealed
       ? []
@@ -1290,15 +1290,24 @@ export async function submitExamAttempt(params: {
 export async function abortExamAttempt(params: {
   db: DbClient;
   attemptId: string;
+  tabLeaseToken?: string;
 }): Promise<{ statusCode: number; body: Record<string, unknown> }> {
   return await params.db.withTransaction(async (tx) => {
     const attempt = (await tx.queryOne(
-      `SELECT attempt_id, user_id, paper_id, status
+      `SELECT attempt_id, user_id, paper_id, status, tab_lease_token
          FROM attempts
         WHERE attempt_id = $1 AND mode = 'exam' AND user_id = $2
         FOR UPDATE`,
       [params.attemptId, currentUserId()],
-    )) as { attempt_id: string; user_id: string; paper_id: string; status: string } | undefined;
+    )) as
+      | {
+          attempt_id: string;
+          user_id: string;
+          paper_id: string;
+          status: string;
+          tab_lease_token: string | null;
+        }
+      | undefined;
     if (!attempt) {
       return { statusCode: 404, body: { error: 'EXAM_ATTEMPT_NOT_FOUND' } };
     }
@@ -1313,6 +1322,20 @@ export async function abortExamAttempt(params: {
         statusCode: 409,
         body: { error: 'EXAM_ALREADY_SUBMITTED', message: '本场模考已交卷，不能放弃。' },
       };
+    }
+    if (attempt.tab_lease_token) {
+      if (!params.tabLeaseToken) {
+        return {
+          statusCode: 403,
+          body: { error: 'TAB_LEASE_REQUIRED', message: '缺少考试标签页令牌，请在原考试标签页操作。' },
+        };
+      }
+      if (params.tabLeaseToken !== String(attempt.tab_lease_token)) {
+        return {
+          statusCode: 409,
+          body: { error: 'TAB_READ_ONLY', message: '只读标签页禁止放弃模考，请在原考试标签页操作。' },
+        };
+      }
     }
     await tx.execute(
       `UPDATE attempts

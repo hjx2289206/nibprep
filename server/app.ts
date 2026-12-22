@@ -1173,7 +1173,12 @@ export async function buildApp(options: BuildAppOptions = {}): Promise<FastifyIn
 
   app.post('/api/exam/attempts/:id/abort', async (req, reply) => {
     const { id } = req.params as { id: string };
-    const res = await abortExamAttempt({ db, attemptId: id });
+    const schema = z.object({
+      tabLeaseToken: z.string().optional(),
+    });
+    const parsed = schema.safeParse(req.body ?? {});
+    if (!parsed.success) return reply.code(400).send({ error: 'INVALID_BODY', details: parsed.error.issues });
+    const res = await abortExamAttempt({ db, attemptId: id, tabLeaseToken: parsed.data.tabLeaseToken });
     return reply.code(res.statusCode).send(res.body);
   });
 

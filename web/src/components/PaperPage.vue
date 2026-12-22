@@ -37,6 +37,7 @@ import {
   parseWordRangeAnchorBlockId,
   pickInkBlockAt,
   projectWordRangeRuns,
+  resolveHorizontalWordRange,
   roundPaperCoordinate,
   strokeInkSpace,
   syntheticWordAnchorRect,
@@ -153,7 +154,7 @@ const mode = ref<'browse' | 'write'>('write');
 const effectiveMode = computed(() => (props.readonly ? 'browse' : mode.value));
 const inputMode = ref<InkInputMode>('auto');
 const tool = ref<DrawingTool>('pen');
-const collapsed = ref(false);
+const collapsed = ref(!props.writing && typeof window !== 'undefined' && window.innerWidth <= 640);
 const drawing = ref(false);
 const penWidthPreset = ref<WidthPreset>('medium');
 const highlighterWidthPreset = ref<WidthPreset>('medium');
@@ -475,44 +476,19 @@ function resolveWordRangeForStroke(
 ): string | null {
   const originRect = baseRectForElement(wordEl);
   if (!originRect) return null;
-  let minX = Number.POSITIVE_INFINITY;
-  let maxX = Number.NEGATIVE_INFINITY;
-  let minY = Number.POSITIVE_INFINITY;
-  let maxY = Number.NEGATIVE_INFINITY;
-  for (const [ox, oy] of points) {
-    const px = originRect.x + ox;
-    const py = originRect.y + oy;
-    if (px < minX) minX = px;
-    if (px > maxX) maxX = px;
-    if (py < minY) minY = py;
-    if (py > maxY) maxY = py;
-  }
-  const spanX = maxX - minX;
-  const spanY = maxY - minY;
-  // Convert horizontal phrase highlights & underlines into reflow-safe word ranges;
-  // leave freehand vertical/diagonal scribbles in raw pixel offsets.
-  const isPhraseMark =
-    tool === 'highlighter'
-      ? spanX >= 20
-      : spanX >= 28 && spanX >= spanY * 1.8 && spanY <= Math.max(40, originRect.height * 1.8);
-  if (!isPhraseMark) return null;
+  const pointsCss: [number, number][] = points.map(([ox, oy]) => [
+    originRect.x + ox,
+    originRect.y + oy,
+  ]);
   const words = getBlockWords(blockId);
   if (words.length < 2) return null;
-  let firstHit = -1;
-  let lastHit = -1;
-  const padY = tool === 'highlighter' ? 6 : 10;
-  for (let i = 0; i < words.length; i += 1) {
-    const rect = baseRectForElement(words[i]);
-    if (!rect) continue;
-    const overlapsX = rect.x + rect.width >= minX - 2 && rect.x <= maxX + 2;
-    const overlapsY = rect.y + rect.height >= minY - padY && rect.y <= maxY + padY;
-    if (overlapsX && overlapsY) {
-      if (firstHit < 0) firstHit = i;
-      lastHit = i;
-    }
-  }
-  if (firstHit < 0 || lastHit <= firstHit) return null;
-  const encoded = encodeWordRangeAnchorBlockId(blockId, firstHit, lastHit);
+  const wordRects: PaperInkRect[] = words.map(
+    (w) => baseRectForElement(w) ?? { x: 0, y: 0, width: 0, height: 0 },
+  );
+  const blockRect = baseRectForElement(blockEls.get(blockId) ?? null);
+  const range = resolveHorizontalWordRange(pointsCss, wordRects, blockRect, tool);
+  if (!range) return null;
+  const encoded = encodeWordRangeAnchorBlockId(blockId, range.startWordIndex, range.endWordIndex);
   return encoded.length <= PAPER_ANCHOR_BLOCK_ID_MAX_LENGTH ? encoded : null;
 }
 
@@ -659,6 +635,7 @@ function unlockSurfaceScrollForPen(surface: HTMLElement | null): void {
 let pointerStart: { x: number; y: number } | null = null;
 let activeRect: { left: number; top: number; width: number; height: number } | null = null;
 let activeSpace: PaperInkSpace = 'page';
+let activeLineFitScaleX = 1;
 let activeAnchorBlockId: string | null = null;
 let activeWordBlockId: string | null = null;
 let activeWordEl: HTMLElement | null = null;
@@ -794,6 +771,7 @@ function cancelInteraction(options: { keepClickShield?: boolean } = {}): void {
   pointerStart = null;
   activeRect = null;
   activeSpace = 'page';
+  activeLineFitScaleX = 1;
   activeAnchorBlockId = null;
   activeWordBlockId = null;
   activeWordEl = null;
@@ -811,6 +789,7 @@ function cancelInteraction(options: { keepClickShield?: boolean } = {}): void {
       // Pointer may already be released by the browser.
     }
   }
+  renderer.setLineFitScaleOverride(null);
   renderer.clearPending();
 }
 
@@ -830,6 +809,7 @@ function logicalPointAt(
       { left: rect.left, top: rect.top },
       gestures.getZoom(),
       spacing,
+      activeLineFitScaleX,
     );
     return [
       roundPaperCoordinate(Math.min(PAPER_LINE_MAX_COORDINATE, Math.max(0, x))),
@@ -931,7 +911,11 @@ function emitEraserChange(): void {
 function eraseNear(point: [number, number, number]): boolean {
   const strokes = displayedStrokes.value;
   if (strokes.length === 0) return false;
-  const geometry = currentGeometry();
+  const rawGeometry = currentGeometry();
+  const geometry: PaperInkGeometry =
+    activeSpace === 'line_100'
+      ? { ...rawGeometry, lineFitScaleX: activeLineFitScaleX }
+      : rawGeometry;
   const target = paperPointToPageCss(
     activeSpace,
     point,
@@ -988,6 +972,11 @@ function beginInteraction(
     if (canDrawWithKind(kind, at)) capturePointer(pointerId);
   }
   activeSpace = usingLineUnit.value ? 'line_100' : 'page';
+  activeLineFitScaleX =
+    activeSpace === 'line_100' ? (currentGeometry().lineFitScaleX ?? 1) : 1;
+  if (activeSpace === 'line_100') {
+    renderer.setLineFitScaleOverride(activeLineFitScaleX);
+  }
   activeAnchorBlockId = null;
   activeWordBlockId = null;
   activeWordEl = null;
@@ -1291,6 +1280,7 @@ function handlePointerUp(e: PointerEvent): void {
   pointerStart = null;
   activeRect = null;
   activeSpace = 'page';
+  activeLineFitScaleX = 1;
   activeAnchorBlockId = null;
   activeWordBlockId = null;
   activeWordEl = null;
@@ -1299,6 +1289,7 @@ function handlePointerUp(e: PointerEvent): void {
   drawing.value = false;
   pendingPoints = [];
   eraserChanged = false;
+  renderer.setLineFitScaleOverride(null);
 
   if (currentTool === 'eraser') {
     renderer.clearPending();

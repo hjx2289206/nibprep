@@ -103,7 +103,7 @@ function formatHumanRef(value: unknown, kind: 'item' | 'segment' | 'cue'): strin
   if (partMatch) return `${Number(partMatch[1])}月第${partMatch[2]}套 · ${partMatch[3]}`;
   const paperMatch = /^CET4-2025-(06|12)-([123])$/.exec(trimmed);
   if (paperMatch) return `${Number(paperMatch[1])}月第${paperMatch[2]}套`;
-  if (kind === 'cue') return `句子 ${shortId(trimmed, 14)}`;
+  if (kind === 'cue') return `句 ${shortId(trimmed, 14)}`;
   if (kind === 'segment') return `片段 ${shortId(trimmed, 14)}`;
   return shortId(trimmed, 16);
 }
@@ -119,12 +119,12 @@ export function learningEventSummary(item: Pick<RecentFocusItem, 'domain' | 'eve
   } else if (typeof payload.word === 'string' && payload.word.trim()) {
     parts.push(payload.word.trim());
   } else {
+    const cueLabel = formatHumanRef(refs.cueId ?? payload.cueId, 'cue');
     const itemLabel = formatHumanRef(refs.itemId, 'item');
     const segmentLabel = formatHumanRef(refs.segmentId ?? refs.materialId, 'segment');
-    const cueLabel = formatHumanRef(refs.cueId ?? payload.cueId, 'cue');
-    if (itemLabel) parts.push(itemLabel);
+    if (cueLabel) parts.push(cueLabel);
+    else if (itemLabel) parts.push(itemLabel);
     else if (segmentLabel) parts.push(segmentLabel);
-    else if (cueLabel) parts.push(cueLabel);
     else if (refs.workspaceId) parts.push(shortId(refs.workspaceId));
   }
 

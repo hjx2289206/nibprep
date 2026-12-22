@@ -26,6 +26,7 @@ import {
   parseWordRangeAnchorBlockId,
   pickInkBlockAt,
   projectWordRangeRuns,
+  resolveHorizontalWordRange,
   roundPaperCoordinate,
   strokeInkSpace,
   syntheticWordAnchorRect,
@@ -430,5 +431,96 @@ describe('ink serialization and exam validation boundaries', () => {
       lineFitScaleX: phoneScale,
     });
     expect(mappedEnd![0]).toBeLessThanOrEqual(phoneGeom.width - 9.5);
+
+    // P0 #1: Inverse transform on narrow screen lands at exact pointer x with 0px offset.
+    const pointerClientX = 268;
+    const pointerClientY = 120;
+    const canvasRect = { left: 12, top: 40 };
+    const [logicalX, logicalY] = clientPointToLineUnit(
+      pointerClientX,
+      pointerClientY,
+      canvasRect,
+      1,
+      36,
+      phoneScale,
+    );
+    const renderedBack = paperPointToPageCss('line_100', [logicalX, logicalY, 0.5], {
+      ...phoneGeom,
+      lineFitScaleX: phoneScale,
+    });
+    expect(renderedBack![0]).toBeCloseTo(pointerClientX - canvasRect.left, 4);
+    expect(renderedBack![1]).toBeCloseTo(pointerClientY - canvasRect.top, 4);
+
+    // Erasing the widest stroke keeps the exact same narrow-screen scale (0px jump!).
+    const scaleAfterErase = computeLineInkFitScale([], phoneGeom);
+    expect(scaleAfterErase).toBe(phoneScale);
+  });
+
+  it('rejects circles, diagonal sweeps, cross-paragraph scribbles, and line-2 spillover from word-range conversion', () => {
+    const blockRect = { x: 20, y: 100, width: 500, height: 60 };
+    const wordRects = [
+      // Line 1 (y=100..120)
+      { x: 20, y: 100, width: 50, height: 20 },
+      { x: 78, y: 100, width: 55, height: 20 },
+      { x: 141, y: 100, width: 60, height: 20 },
+      // Line 2 (y=130..150)
+      { x: 20, y: 130, width: 50, height: 20 },
+      { x: 78, y: 130, width: 55, height: 20 },
+      { x: 141, y: 130, width: 60, height: 20 },
+    ];
+
+    // 1. Valid horizontal underline along line 1 -> converts cleanly to words 0..2 only (no line 2 spillover).
+    const underline = resolveHorizontalWordRange(
+      [
+        [24, 121],
+        [95, 122],
+        [195, 121],
+      ],
+      wordRects,
+      blockRect,
+      'pen',
+    );
+    expect(underline).toEqual({ startWordIndex: 0, endWordIndex: 2 });
+
+    // 2. Closed red circle around words -> rejected (stays freehand).
+    const circle = resolveHorizontalWordRange(
+      [
+        [30, 110],
+        [100, 98],
+        [180, 110],
+        [100, 124],
+        [32, 111],
+      ],
+      wordRects,
+      blockRect,
+      'pen',
+    );
+    expect(circle).toBeNull();
+
+    // 3. Diagonal highlighter sweep across two lines -> rejected (stays freehand).
+    const diagonal = resolveHorizontalWordRange(
+      [
+        [24, 106],
+        [95, 122],
+        [180, 142],
+      ],
+      wordRects,
+      blockRect,
+      'highlighter',
+    );
+    expect(diagonal).toBeNull();
+
+    // 4. Cross-paragraph stroke extending below blockRect -> rejected (stays freehand).
+    const crossPara = resolveHorizontalWordRange(
+      [
+        [24, 140],
+        [100, 150],
+        [180, 185],
+      ],
+      wordRects,
+      blockRect,
+      'pen',
+    );
+    expect(crossPara).toBeNull();
   });
 });

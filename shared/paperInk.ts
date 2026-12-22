@@ -200,28 +200,132 @@ export function projectWordRangeRuns(
 }
 
 /**
- * Computes a horizontal fit scale (<= 1) for `line_100` writing strokes so handwriting
- * written on a wide tablet never clips off the right edge when viewed on a narrow phone.
+ * Strictly classifies whether a freehand trajectory in page CSS coordinates is a
+ * single-line, monotonic horizontal phrase mark (highlight or underline) rather than
+ * a circle, diagonal sweep, zig-zag, or cross-paragraph scribble.
  */
+export function resolveHorizontalWordRange(
+  pointsCss: readonly [number, number][],
+  wordRects: readonly PaperInkRect[],
+  blockRect: PaperInkRect | null,
+  tool: 'pen' | 'highlighter',
+): { startWordIndex: number; endWordIndex: number } | null {
+  if (pointsCss.length < 2 || wordRects.length < 2) return null;
+
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  const ys: number[] = [];
+
+  for (const [px, py] of pointsCss) {
+    if (!Number.isFinite(px) || !Number.isFinite(py)) return null;
+    if (blockRect) {
+      if (py < blockRect.y - 8 || py > blockRect.y + blockRect.height + 8) {
+        return null;
+      }
+    }
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (py < minY) minY = py;
+    if (py > maxY) maxY = py;
+    ys.push(py);
+  }
+
+  const first = pointsCss[0];
+  const last = pointsCss[pointsCss.length - 1];
+  const netDx = last[0] - first[0];
+  const absNetDx = Math.abs(netDx);
+  const absNetDy = Math.abs(last[1] - first[1]);
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+
+  if (absNetDx < 28) return null;
+  if (spanX > absNetDx * 1.15) return null;
+
+  const dirX = netDx >= 0 ? 1 : -1;
+  let pathLen = 0;
+  let backtrackX = 0;
+  for (let i = 1; i < pointsCss.length; i += 1) {
+    const dx = pointsCss[i][0] - pointsCss[i - 1][0];
+    const dy = pointsCss[i][1] - pointsCss[i - 1][1];
+    pathLen += Math.hypot(dx, dy);
+    if (dx * dirX < 0) backtrackX += Math.abs(dx);
+  }
+  if (pathLen > absNetDx * 1.25) return null;
+  if (backtrackX > absNetDx * 0.12) return null;
+
+  const validHeights = wordRects.filter((r) => r.height > 0).map((r) => r.height);
+  const avgHeight =
+    validHeights.length > 0
+      ? validHeights.reduce((sum, h) => sum + h, 0) / validHeights.length
+      : 18;
+  const maxSpanY = Math.max(18, avgHeight * 0.95);
+  const maxNetDy = Math.max(14, avgHeight * 0.7);
+  if (spanY > maxSpanY || absNetDy > maxNetDy || absNetDx < spanY * 2.2) return null;
+
+  ys.sort((a, b) => a - b);
+  const medianY = ys[Math.floor(ys.length / 2)];
+  const padY = tool === 'highlighter' ? 2 : 5;
+
+  // Match words along the trajectory's single visual line only (prevents spillover to line 2).
+  interface CandidateHit {
+    index: number;
+    rect: PaperInkRect;
+    centerY: number;
+    distY: number;
+  }
+  const hits: CandidateHit[] = [];
+  for (let i = 0; i < wordRects.length; i += 1) {
+    const rect = wordRects[i];
+    if (!(rect.width > 0) || !(rect.height > 0)) continue;
+    const overlapsX = rect.x + rect.width >= minX - 1 && rect.x <= maxX + 1;
+    const overlapsY = medianY >= rect.y - padY && medianY <= rect.y + rect.height + padY;
+    if (!overlapsX || !overlapsY) continue;
+    const centerY = rect.y + rect.height / 2;
+    hits.push({ index: i, rect, centerY, distY: Math.abs(centerY - medianY) });
+  }
+  if (hits.length < 2) return null;
+
+  // Anchor to the visual line closest to medianY.
+  let bestHit = hits[0];
+  for (const hit of hits) {
+    if (hit.distY < bestHit.distY) bestHit = hit;
+  }
+  const lineHits = hits.filter(
+    (hit) => Math.abs(hit.centerY - bestHit.centerY) <= Math.max(hit.rect.height, bestHit.rect.height) * 0.55,
+  );
+  if (lineHits.length < 2) return null;
+
+  const startWordIndex = lineHits[0].index;
+  const endWordIndex = lineHits[lineHits.length - 1].index;
+  if (endWordIndex <= startWordIndex) return null;
+
+  const matchedMinX = Math.min(...lineHits.map((h) => h.rect.x));
+  const matchedMaxX = Math.max(...lineHits.map((h) => h.rect.x + h.rect.width));
+  if (matchedMaxX - matchedMinX < absNetDx * 0.45) return null;
+
+  return { startWordIndex, endWordIndex };
+}
+
+/**
+ * Computes a deterministic horizontal fit scale (<= 1) for `line_100` writing sheets
+ * based solely on viewport width vs canonical tablet sheet width (770px), so narrow
+ * phone screens view and edit wide-tablet handwriting without clipping or post-erase jump.
+ */
+export const PAPER_LINE_CANONICAL_WIDTH = 770;
+
 export function computeLineInkFitScale(
-  strokes: readonly PaperStroke[],
+  _strokes: readonly PaperStroke[],
   geometry: Pick<PaperInkGeometry, 'width' | 'lineSpacing' | 'padLeft'>,
 ): number {
   const spacing = geometry.lineSpacing;
   if (!(typeof spacing === 'number' && Number.isFinite(spacing) && spacing > 0)) return 1;
   const padLeft = geometry.padLeft ?? PAPER_LINE_PAD_LEFT;
   const available = geometry.width - padLeft - 10;
-  if (!(available > 24)) return 1;
-  let maxExtent = 0;
-  for (const stroke of strokes) {
-    if (stroke.unit !== 'line_100') continue;
-    for (const point of stroke.points) {
-      const extent = (point[0] / PAPER_LINE_UNIT) * spacing;
-      if (extent > maxExtent) maxExtent = extent;
-    }
-  }
-  if (maxExtent <= available) return 1;
-  return Math.max(0.35, available / maxExtent);
+  const canonicalExtent = PAPER_LINE_CANONICAL_WIDTH - padLeft - 10;
+  if (!(available > 24) || available >= canonicalExtent) return 1;
+  return Math.max(0.35, available / canonicalExtent);
 }
 
 export function paperAnchorBaseBlockId(anchorId: string): string {
@@ -310,18 +414,20 @@ export function writingPageHeight(lines: number, lineSpacing: number): number {
   return safeLines * spacing + PAPER_LINE_PAD_TOP + PAPER_LINE_PAD_BOTTOM;
 }
 
-/** DOM client coordinates -> line_unit_v2 logical coordinates (document zoom cancels via zoom factor). */
+/** DOM client coordinates -> line_unit_v2 logical coordinates (document zoom & fitScaleX cancel). */
 export function clientPointToLineUnit(
   clientX: number,
   clientY: number,
   rect: { left: number; top: number },
   zoom: number,
   lineSpacing: number,
+  fitScaleX = 1,
 ): [number, number] {
   const z = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
   const spacing = Number.isFinite(lineSpacing) && lineSpacing > 0 ? lineSpacing : 36;
+  const safeFitX = Number.isFinite(fitScaleX) && fitScaleX > 0 ? fitScaleX : 1;
   const x =
-    ((clientX - rect.left - PAPER_LINE_PAD_LEFT * z) / (spacing * z)) * PAPER_LINE_UNIT;
+    ((clientX - rect.left - PAPER_LINE_PAD_LEFT * z) / (spacing * z * safeFitX)) * PAPER_LINE_UNIT;
   const y =
     ((clientY - rect.top - PAPER_LINE_PAD_TOP * z) / (spacing * z)) * PAPER_LINE_UNIT;
   return [

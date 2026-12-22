@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { RouterView, useRoute, useRouter } from 'vue-router';
 import AppNavShell from './components/AppNavShell.vue';
 import OutOfDeviceConsentDialog from './components/OutOfDeviceConsentDialog.vue';
@@ -117,17 +117,36 @@ watch(
 );
 
 const AUTH_ROUTES = new Set(['/pair', '/login', '/register']);
+const authGateReady = ref(false);
+let capturedInitialTarget =
+  typeof window !== 'undefined'
+    ? `${window.location.pathname}${window.location.search}${window.location.hash}`
+    : '';
 
 function isOnAuthRoute(): boolean {
   const locPath = typeof window !== 'undefined' ? window.location.pathname : '';
   return AUTH_ROUTES.has(route.path) || AUTH_ROUTES.has(locPath);
 }
 
-function handleAuthRequired() {
+function resolveCurrentTarget(explicitTarget?: string): string {
+  const candidate =
+    explicitTarget ||
+    (typeof window !== 'undefined'
+      ? `${window.location.pathname}${window.location.search}${window.location.hash}`
+      : route.fullPath);
+  if (!candidate || candidate === '/') return '';
+  const pathOnly = candidate.split(/[?#]/)[0] ?? '';
+  if (AUTH_ROUTES.has(pathOnly)) return '';
+  return candidate;
+}
+
+function handleAuthRequired(event?: Event | string) {
   if (isOnAuthRoute()) return;
+  const explicitTarget = typeof event === 'string' ? event : '';
+  const redirectTarget = resolveCurrentTarget(explicitTarget);
   void router.replace({
     path: '/login',
-    query: route.fullPath && route.fullPath !== '/' ? { redirect: route.fullPath } : {},
+    query: redirectTarget ? { redirect: redirectTarget } : {},
   });
 }
 
@@ -135,8 +154,12 @@ async function checkPairingGate() {
   await router.isReady();
   const status = await refreshAuthStatus();
   if (status?.mode === 'unpaired' && !isOnAuthRoute()) {
-    handleAuthRequired();
+    handleAuthRequired(capturedInitialTarget || route.fullPath);
+  } else if (status?.mode !== 'unpaired') {
+    void initLearningTracker();
   }
+  capturedInitialTarget = '';
+  authGateReady.value = true;
 }
 
 onMounted(() => {
@@ -145,7 +168,6 @@ onMounted(() => {
   restoreScroll(route.fullPath);
   window.addEventListener('inkprep:auth-required', handleAuthRequired);
   void checkPairingGate();
-  void initLearningTracker();
 });
 
 onBeforeUnmount(() => {
@@ -159,7 +181,7 @@ onBeforeUnmount(() => {
   <div class="app-frame" :class="rootClasses">
     <AppNavShell />
     <main class="app-main">
-      <RouterView v-slot="{ Component, route: currentRoute }">
+      <RouterView v-if="authGateReady || isOnAuthRoute()" v-slot="{ Component, route: currentRoute }">
         <KeepAlive :include="KEEP_ALIVE_NAMES" :max="6">
           <component :is="Component" :key="viewKey(currentRoute)" />
         </KeepAlive>

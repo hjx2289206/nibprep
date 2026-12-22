@@ -74,6 +74,7 @@ export interface PaperInkRenderer {
   resize: () => void;
   invalidate: () => void;
   setZoom: (zoom: number, immediate?: boolean) => void;
+  setLineFitScaleOverride: (scale: number | null) => void;
   setCommitted: (strokes: PaperStroke[]) => void;
   setPending: (
     points: PaperStroke['points'],
@@ -104,6 +105,7 @@ export function usePaperInkRenderer(
   let resizeObserver: ResizeObserver | null = null;
   let started = false;
   let renderZoom = 1;
+  let lineFitScaleOverride: number | null = null;
   let zoomSettleTimer = 0;
   let lastFrame: RenderFrame | null = null;
   let lastFrameKey = '';
@@ -154,7 +156,10 @@ export function usePaperInkRenderer(
       padLeft: lineGeometry?.padLeft ?? PAPER_LINE_PAD_LEFT,
       padBottom: lineGeometry?.padBottom ?? PAPER_LINE_PAD_BOTTOM,
     };
-    const lineFitScaleX = computeLineInkFitScale(committed, baseGeometry);
+    const lineFitScaleX =
+      lineFitScaleOverride !== null && Number.isFinite(lineFitScaleOverride) && lineFitScaleOverride > 0
+        ? lineFitScaleOverride
+        : computeLineInkFitScale(committed, baseGeometry);
     const geometry: PaperInkGeometry = {
       ...baseGeometry,
       lineFitScaleX,
@@ -467,12 +472,21 @@ export function usePaperInkRenderer(
     lastFrameKey = '';
   }
 
+  function setLineFitScaleOverride(scale: number | null): void {
+    const next = scale !== null && Number.isFinite(scale) && scale > 0 ? scale : null;
+    if (lineFitScaleOverride === next) return;
+    lineFitScaleOverride = next;
+    baseDirty = true;
+    scheduleRender();
+  }
+
   return {
     start,
     dispose,
     resize,
     invalidate,
     setZoom,
+    setLineFitScaleOverride,
     setCommitted,
     setPending,
     clearPending,

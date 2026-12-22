@@ -186,6 +186,10 @@ export async function checkSlotAttempt(params: {
     const chainConflicts: string[] = [];
 
     if (slotFix.kind === 'word_bank') {
+      const formatSlotLabel = (slotId: string) => {
+        const match = /-(\d+)$/.exec(slotId);
+        return match ? `第 ${Number(match[1])} 题` : slotId;
+      };
       for (const b of slotFix.fixture.blanks) {
         const chosen = (params.slotValues[b.id] ?? '').trim();
         const isCorrect = chosen.toLowerCase().includes(b.targetWord.toLowerCase());
@@ -194,7 +198,7 @@ export async function checkSlotAttempt(params: {
           ([sid, val]) => sid !== b.id && val.toLowerCase().includes(b.targetWord.toLowerCase()),
         );
         if (!isCorrect && occupiedElsewhere) {
-          chainConflicts.push(`${b.id} 的正确词 ${b.targetWord} 被 ${occupiedElsewhere[0]} 误占`);
+          chainConflicts.push(`${formatSlotLabel(b.id)} 的正确词 ${b.targetWord} 已填在 ${formatSlotLabel(occupiedElsewhere[0])}`);
         }
         results.push({
           slotId: b.id,

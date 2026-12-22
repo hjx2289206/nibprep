@@ -131,17 +131,24 @@ function authErrorMessage(err: unknown): string {
 
 function safeRedirect(): string {
   const raw = route.query.redirect;
-  const value = typeof raw === 'string' ? raw : '';
-  if (
-    value.startsWith('/') &&
-    !value.startsWith('//') &&
-    !value.startsWith('/pair') &&
-    !value.startsWith('/login') &&
-    !value.startsWith('/register')
-  ) {
-    return value;
+  const value = typeof raw === 'string' ? raw.trim() : '';
+  if (!value || !value.startsWith('/') || value.startsWith('//') || typeof window === 'undefined') {
+    return '/';
   }
-  return '/';
+  try {
+    const parsed = new URL(value, window.location.origin);
+    if (parsed.origin !== window.location.origin) return '/';
+    const p = parsed.pathname;
+    if (!p.startsWith('/') || p === '/pair' || p === '/login' || p === '/register' || p.startsWith('/pair/') || p.startsWith('/login/') || p.startsWith('/register/')) {
+      return '/';
+    }
+    const normalized = `${p}${parsed.search}${parsed.hash}`;
+    const resolved = router.resolve(normalized);
+    if (!resolved.matched.length) return '/';
+    return normalized;
+  } catch {
+    return '/';
+  }
 }
 
 function switchTab(next: AuthTab) {

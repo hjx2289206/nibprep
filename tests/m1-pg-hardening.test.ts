@@ -777,8 +777,8 @@ describe('M1 PG hardening (RBAC owner guard & concurrent first-time vocab rating
 
     // R05: Live exam on paper2 zeroes dueCount & /api/mobile/words globally
     await db.execute(
-      `INSERT INTO attempts (attempt_id, user_id, paper_id, paper_version, exam, mode, status, started_at_ms, created_at)
-       VALUES ('att-d2-live-exam', $1, $2, $3, 'CET4', 'exam', 'in_progress', $4, $5)`,
+      `INSERT INTO attempts (attempt_id, user_id, paper_id, paper_version, exam, mode, status, started_at_ms, tab_lease_token, created_at)
+       VALUES ('att-d2-live-exam', $1, $2, $3, 'CET4', 'exam', 'in_progress', $4, 'lease-owner-1', $5)`,
       [userId, paper2, p2Row!.current_paper_version, Date.now(), nowIso],
     );
     const todayExam = (await app.inject({ url: '/api/mobile/today' })).json<{ dueCount: number }>();
@@ -786,11 +786,28 @@ describe('M1 PG hardening (RBAC owner guard & concurrent first-time vocab rating
     expect(todayExam.dueCount).toBe(0);
     expect(wordsExam.words).toEqual([]);
 
-    // Aborting the in-progress exam unlocks global exam lock and prevents later submit
-    const abortRes = await app.inject({
+    // Read-only tab (wrong or missing lease token) cannot abort an active leased exam
+    const abortNoLease = await app.inject({
       method: 'POST',
       url: '/api/exam/attempts/att-d2-live-exam/abort',
       payload: {},
+    });
+    expect(abortNoLease.statusCode).toBe(403);
+    expect(abortNoLease.json<{ error: string }>().error).toBe('TAB_LEASE_REQUIRED');
+
+    const abortWrongLease = await app.inject({
+      method: 'POST',
+      url: '/api/exam/attempts/att-d2-live-exam/abort',
+      payload: { tabLeaseToken: 'lease-readonly-2' },
+    });
+    expect(abortWrongLease.statusCode).toBe(409);
+    expect(abortWrongLease.json<{ error: string }>().error).toBe('TAB_READ_ONLY');
+
+    // Owner tab abort unlocks global exam lock, freezes state to non-editable FINISHED, and blocks submit
+    const abortRes = await app.inject({
+      method: 'POST',
+      url: '/api/exam/attempts/att-d2-live-exam/abort',
+      payload: { tabLeaseToken: 'lease-owner-1' },
     });
     expect(abortRes.statusCode).toBe(200);
     expect(abortRes.json<{ status: string; alreadyAborted: boolean }>()).toMatchObject({
@@ -798,10 +815,20 @@ describe('M1 PG hardening (RBAC owner guard & concurrent first-time vocab rating
       alreadyAborted: false,
     });
 
+    const abortedState = (
+      await app.inject({
+        url: '/api/exam/attempts/att-d2-live-exam/state?tabLeaseToken=lease-owner-1',
+      })
+    ).json<{ status: string; clock: { canEditCard1: boolean; canEditCard2: boolean; phase: string } }>();
+    expect(abortedState.status).toBe('aborted');
+    expect(abortedState.clock.phase).toBe('FINISHED');
+    expect(abortedState.clock.canEditCard1).toBe(false);
+    expect(abortedState.clock.canEditCard2).toBe(false);
+
     const abortRepeat = await app.inject({
       method: 'POST',
       url: '/api/exam/attempts/att-d2-live-exam/abort',
-      payload: {},
+      payload: { tabLeaseToken: 'lease-owner-1' },
     });
     expect(abortRepeat.statusCode).toBe(200);
     expect(abortRepeat.json<{ alreadyAborted: boolean }>().alreadyAborted).toBe(true);

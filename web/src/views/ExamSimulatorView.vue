@@ -681,6 +681,8 @@ function setupTabLock(attemptId: string) {
     } else if (ev.data?.type === 'OWNER_ALIVE' && ev.data?.token !== tabLeaseToken.value) {
       isReadOnlyLocalTab.value = true;
       statusNotice.value = '其他标签页正在进行本场模考，当前页只读。';
+    } else if (ev.data?.type === 'EXAM_ABORTED' && ev.data?.attemptId === attemptId) {
+      void cleanupAbortedExamState(attemptId, '本场模考已在主标签页放弃，AI 与查词已解除锁定。');
     }
   };
   broadcastChannel.postMessage({ type: 'WHO_OWNS' });
@@ -802,6 +804,48 @@ async function startExamSimulation() {
   }
 }
 
+const isAborting = ref(false);
+
+async function cleanupAbortedExamState(attemptId: string, noticeText?: string) {
+  await clearAllFailedSavesIdb(attemptId).catch(() => {});
+  try {
+    const rawSession = sessionStorage.getItem(SESSION_EXAM_KEY);
+    if (!rawSession || JSON.parse(rawSession)?.attemptId === attemptId) {
+      sessionStorage.removeItem(SESSION_EXAM_KEY);
+    }
+  } catch {
+    sessionStorage.removeItem(SESSION_EXAM_KEY);
+  }
+  try {
+    const rawGlobal = localStorage.getItem(GLOBAL_EXAM_KEY);
+    if (!rawGlobal || JSON.parse(rawGlobal)?.attemptId === attemptId) {
+      localStorage.removeItem(GLOBAL_EXAM_KEY);
+    }
+  } catch {
+    localStorage.removeItem(GLOBAL_EXAM_KEY);
+  }
+  fullTrackAudioRef.value?.pause();
+  autoplayBlocked.value = false;
+  clearPendingTimers();
+  stopTimers();
+  broadcastChannel?.close();
+  broadcastChannel = null;
+  examNav.clearGuard(handleNavExit);
+  isReadOnlyLocalTab.value = false;
+  isDeadlineLocked.value = false;
+  autoSubmitTriggered = false;
+  examState.value = null;
+  exitDialogOpen.value = false;
+  const resolve = exitDialogResolve;
+  exitDialogResolve = null;
+  exitDialogPromise = null;
+  if (resolve) {
+    resolve(true);
+  } else {
+    statusNotice.value = noticeText ?? '已放弃本场模考，AI 与查词已解除锁定。';
+  }
+}
+
 function stopTimers() {
   if (pollTimer !== null) {
     clearInterval(pollTimer);
@@ -821,10 +865,10 @@ function startPolling(attemptId: string) {
   // 150ms local deadline watcher guarantees immediate lock + in-flight flush + timely auto-submit (Day 4 #3)
   deadlineTimer = window.setInterval(() => {
     const st = examState.value;
-    if (!st || st.status !== 'in_progress' || isReadOnlyLocalTab.value || st.isReadOnlyTab) return;
+    if (!st || st.status !== 'in_progress' || isAborting.value || isReadOnlyLocalTab.value || st.isReadOnlyTab) return;
     if (typeof st.examEndRealMs === 'number' && getApproxServerNowMs() >= st.examEndRealMs) {
       isDeadlineLocked.value = true;
-      if (!autoSubmitTriggered && !isSubmitting.value) {
+      if (!autoSubmitTriggered && !isSubmitting.value && !isAborting.value) {
         autoSubmitTriggered = true;
         void executeSubmit(true);
       }
@@ -833,7 +877,7 @@ function startPolling(attemptId: string) {
 }
 
 async function pollExamState(attemptId: string) {
-  if (isSubmitting.value) return;
+  if (isSubmitting.value || isAborting.value) return;
   // Do not race a poll against active in-flight deadline saves
   if (isDeadlineLocked.value && (dirtySaves.size > 0 || inFlightSaves.size > 0)) return;
 
@@ -847,6 +891,11 @@ async function pollExamState(attemptId: string) {
     query.set('knownPhase', previous.clock.phase);
   }
   const res = await apiRequest<ExamStateRes>(`/api/exam/attempts/${attemptId}/state?${query}`);
+  if (isAborting.value) return;
+  if (res.status === 'aborted') {
+    await cleanupAbortedExamState(attemptId, '本场模考已放弃，AI 与查词已解除锁定。');
+    return;
+  }
   if (previous?.attemptId === attemptId) {
     normalizeIncomingSections(res, previous, attemptId);
   } else {
@@ -1250,12 +1299,14 @@ async function flushPendingSaves() {
 }
 
 async function executeSubmit(isAutoDeadlineSubmit = false) {
-  if (!examState.value || isSubmitting.value || isReadOnlyLocalTab.value || examState.value.isReadOnlyTab) return;
+  if (!examState.value || isSubmitting.value || isAborting.value || isReadOnlyLocalTab.value || examState.value.isReadOnlyTab) return;
   isSubmitting.value = true;
   const attemptId = examState.value.attemptId;
+  let abortedDuringSubmit = false;
   try {
     // 1. Wait for ALL pending, failed-retry, and in-flight card saves to settle BEFORE /submit
     await flushPendingSaves();
+    if (isAborting.value) return;
 
     // 2. Pre-submit consistency guard (Day 4 #2): NEVER silently freeze an empty snapshot if saves failed!
     if (failedSaves.size > 0) {
@@ -1273,19 +1324,34 @@ async function executeSubmit(isAutoDeadlineSubmit = false) {
       }).catch(() => {});
     }
 
-    await apiRequest(`/api/exam/attempts/${attemptId}/submit`, {
-      method: 'POST',
-      body: JSON.stringify({
-        tabLeaseToken: tabLeaseToken.value,
-      }),
-    });
+    try {
+      await apiRequest(`/api/exam/attempts/${attemptId}/submit`, {
+        method: 'POST',
+        body: JSON.stringify({
+          tabLeaseToken: tabLeaseToken.value,
+        }),
+      });
+    } catch (err) {
+      const code = (err as Error & { code?: string })?.code;
+      if (code === 'EXAM_ALREADY_ABORTED') {
+        abortedDuringSubmit = true;
+        await cleanupAbortedExamState(attemptId, '本场模考已放弃，AI 与查词已解除锁定。');
+        return;
+      }
+      if (code !== 'EXAM_ALREADY_SUBMITTED') {
+        statusNotice.value = err instanceof Error ? err.message : '交卷失败，请稍后重试。';
+        return;
+      }
+    }
     await clearAllFailedSavesIdb(attemptId);
     localStorage.removeItem(GLOBAL_EXAM_KEY);
     stopTimers();
   } finally {
     isSubmitting.value = false;
   }
-  await pollExamState(attemptId);
+  if (!abortedDuringSubmit && !isAborting.value) {
+    await pollExamState(attemptId);
+  }
 }
 
 async function manualSubmit() {
@@ -1430,38 +1496,41 @@ async function confirmExitDialog() {
 }
 
 async function abortExamDialog() {
-  if (exitSaving.value) return;
+  if (exitSaving.value || isAborting.value) return;
+  if (isReadOnlyLocalTab.value || examState.value?.isReadOnlyTab) {
+    exitError.value = '当前为只读标签页，请在原考试标签页放弃或交卷。';
+    return;
+  }
   const attemptId = examState.value?.attemptId;
   if (!attemptId) {
     cancelExitDialog();
     return;
   }
   exitSaving.value = true;
+  isAborting.value = true;
   exitError.value = '';
+  stopTimers();
   try {
     await apiRequest(`/api/exam/attempts/${encodeURIComponent(attemptId)}/abort`, {
       method: 'POST',
-      body: JSON.stringify({}),
+      body: JSON.stringify({ tabLeaseToken: tabLeaseToken.value }),
     });
-    await clearAllFailedSavesIdb(attemptId).catch(() => {});
-    sessionStorage.removeItem(SESSION_EXAM_KEY);
-    localStorage.removeItem(GLOBAL_EXAM_KEY);
-    clearPendingTimers();
-    stopTimers();
-    examNav.clearGuard(handleNavExit);
-    examState.value = null;
-    exitDialogOpen.value = false;
-    const resolve = exitDialogResolve;
-    exitDialogResolve = null;
-    exitDialogPromise = null;
-    if (resolve) {
-      resolve(true);
-    } else {
-      statusNotice.value = '已放弃本场模考，AI 与查词已解除锁定。';
-    }
+    broadcastChannel?.postMessage({ type: 'EXAM_ABORTED', attemptId });
+    await cleanupAbortedExamState(attemptId);
   } catch (err) {
+    const code = (err as Error & { code?: string })?.code;
+    if (code === 'EXAM_ALREADY_SUBMITTED') {
+      exitDialogOpen.value = false;
+      isAborting.value = false;
+      await pollExamState(attemptId);
+      return;
+    }
     exitError.value = err instanceof Error ? err.message : '放弃模考失败，请稍后重试。';
+    if (examState.value?.status === 'in_progress') {
+      startPolling(attemptId);
+    }
   } finally {
+    isAborting.value = false;
     exitSaving.value = false;
   }
 }
@@ -1907,6 +1976,7 @@ onBeforeUnmount(() => {
             {{ exitSaving ? '正在保存…' : '确认退出' }}
           </button>
           <button
+            v-if="!isReadOnlyLocalTab && !examState?.isReadOnlyTab"
             type="button"
             class="exam-exit-btn exam-exit-btn--confirm"
             :disabled="exitSaving"
