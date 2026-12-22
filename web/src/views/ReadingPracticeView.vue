@@ -2,6 +2,7 @@
 import VocabPopover from '../components/VocabPopover.vue';
 import PracticeDrawer from '../components/PracticeDrawer.vue';
 import PracticeTimer from '../components/PracticeTimer.vue';
+import ThemeToggle from '../components/ThemeToggle.vue';
 import ParagraphMatchPractice from '../components/reading/ParagraphMatchPractice.vue';
 import CarefulReadingPractice from '../components/reading/CarefulReadingPractice.vue';
 import AiTutorPanel from '../components/ai/AiTutorPanel.vue';
@@ -1544,7 +1545,7 @@ watch(
 <template>
   <div class="paper-shell reading-shell" :class="`is-${displayMode}`">
     <header class="paper-bar reading-topbar">
-      <div class="reading-topbar-left">
+      <div class="paper-bar-main reading-topbar-left">
         <h1 class="paper-title">{{ displayMode === 'match' ? '段落匹配' : '仔细阅读' }}</h1>
         <select
           v-model="selectedFixture"
@@ -1572,7 +1573,7 @@ watch(
           </optgroup>
         </select>
       </div>
-      <div class="reading-topbar-right">
+      <div class="paper-bar-actions reading-topbar-right">
         <button
           v-if="attemptData"
           type="button"
@@ -1625,6 +1626,7 @@ watch(
           <RotateCcw class="h-3.5 w-3.5" aria-hidden="true" />
           <span>再做一遍</span>
         </button>
+        <ThemeToggle compact surface="paper" />
       </div>
     </header>
 
@@ -2409,9 +2411,10 @@ watch(
 
 .reading-topbar-left {
   display: flex;
-  flex: 1 1 auto;
+  flex: 1 1 14rem;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 0.45rem;
   min-width: 0;
 }
 
@@ -2419,33 +2422,33 @@ watch(
   flex: none;
   margin: 0;
   font-size: 1.05rem;
-  line-height: 1.1;
+  line-height: 1.15;
   white-space: nowrap;
 }
 
 .reading-topbar select,
 .reading-topbar .field {
-  min-height: 34px;
-  max-width: clamp(190px, 32vw, 24rem);
-  padding: 0.15rem 0.4rem;
-  font-size: 0.78rem;
+  flex: 1 1 11rem;
+  min-width: 9rem;
+  max-width: min(100%, 24rem);
 }
 
 .reading-topbar-right {
   display: flex;
-  flex: none;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  margin-left: auto;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .reading-reload {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  min-height: 34px;
-  padding: 0 8px;
-  border-radius: 0.5rem;
-  font-size: 0.75rem;
+  gap: 0.25rem;
   white-space: nowrap;
 }
 
@@ -2557,7 +2560,7 @@ watch(
 
   .reading-topbar select,
   .reading-topbar .field {
-    max-width: min(58vw, 18rem);
+    max-width: 100%;
   }
 
   .reading-guidance-paraphrase-row {

@@ -9,6 +9,7 @@ import PaperBank from '../components/PaperBank.vue';
 import PaperIconBtn from '../components/PaperIconBtn.vue';
 import PracticeDrawer from '../components/PracticeDrawer.vue';
 import PracticeTimer from '../components/PracticeTimer.vue';
+import ThemeToggle from '../components/ThemeToggle.vue';
 import VocabPopover from '../components/VocabPopover.vue';
 import { usePracticeVocab } from '../api/usePracticeVocab';
 import AiTutorPanel from '../components/ai/AiTutorPanel.vue';
@@ -808,7 +809,7 @@ function clearActiveBlank() {
         </option>
         <option v-if="!hasOptions" value="" disabled>暂无可练真题</option>
       </select>
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="paper-bar-actions">
         <button
           v-if="deferredScene"
           type="button"
@@ -852,6 +853,7 @@ function clearActiveBlank() {
         <PaperIconBtn label="重新练习" @click="startAttempt">
           <RotateCcw />
         </PaperIconBtn>
+        <ThemeToggle compact surface="paper" />
       </div>
     </div>
 

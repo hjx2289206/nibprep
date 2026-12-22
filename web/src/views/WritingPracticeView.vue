@@ -33,6 +33,7 @@ import AnswerSheet, { type WritingStrokeDelta } from '../components/AnswerSheet.
 import PaperIconBtn from '../components/PaperIconBtn.vue';
 import PracticeDrawer from '../components/PracticeDrawer.vue';
 import PracticeTimer from '../components/PracticeTimer.vue';
+import ThemeToggle from '../components/ThemeToggle.vue';
 import AiTutorPanel from '../components/ai/AiTutorPanel.vue';
 import AiSceneDock from '../components/ai/AiSceneDock.vue';
 import AiSceneLayer from '../components/ai/AiSceneLayer.vue';
@@ -915,7 +916,7 @@ async function submitSecondDraft() {
     :class="{ 'is-paper-mode': inputMode === 'handwriting' && !!activeItemId && !!attemptId }"
   >
     <div class="paper-bar">
-      <div class="writing-selection flex min-w-0 flex-wrap items-center gap-2">
+      <div class="paper-bar-main writing-selection">
         <h1 class="paper-title">写作与翻译</h1>
         <select v-model="selectedMode" class="field" aria-label="选择题型">
           <option v-if="previewDemo" value="zh_en">示例 · 汉译英</option>
@@ -930,7 +931,7 @@ async function submitSecondDraft() {
         <div class="writing-mode-toggle" role="group" aria-label="作答方式">
           <button
             type="button"
-            class="writing-mode-btn inline-flex items-center gap-1 rounded px-2.5 py-1 text-stone-600"
+            class="writing-mode-btn"
             :aria-pressed="inputMode === 'handwriting'"
             aria-label="平板手写纸"
             @click="inputMode = 'handwriting'"
@@ -939,7 +940,7 @@ async function submitSecondDraft() {
           </button>
           <button
             type="button"
-            class="writing-mode-btn inline-flex items-center gap-1 rounded px-2.5 py-1 text-stone-600"
+            class="writing-mode-btn"
             :aria-pressed="inputMode === 'keyboard'"
             aria-label="键盘输入"
             @click="inputMode = 'keyboard'"
@@ -949,7 +950,7 @@ async function submitSecondDraft() {
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="paper-bar-actions">
         <button
           v-if="deferredScene"
           type="button"
@@ -1004,6 +1005,7 @@ async function submitSecondDraft() {
         <PaperIconBtn label="新建练习" @click="initAttempt(true)">
           <RotateCcw />
         </PaperIconBtn>
+        <ThemeToggle compact surface="paper" />
       </div>
     </div>
 
@@ -1424,41 +1426,50 @@ async function submitSecondDraft() {
   min-width: 0;
 }
 
-@media (min-width: 640px) {
-  .writing-selection {
-    flex: 1;
-    flex-wrap: nowrap;
-  }
+.writing-selection .paper-title {
+  flex: none;
+  font-size: 1.05rem;
+  line-height: 1.15;
+  white-space: nowrap;
+}
 
-  .writing-selection select {
-    min-width: 0;
-    flex: 1;
-  }
-
-  .writing-mode-toggle,
-  .writing-selection .paper-title {
-    flex-shrink: 0;
-  }
+.writing-selection select {
+  flex: 1 1 11rem;
+  min-width: 9rem;
+  max-width: 24rem;
 }
 
 .writing-mode-toggle {
   display: inline-flex;
+  flex: none;
   align-items: center;
+  height: var(--bar-ctl-h, 36px);
+  box-sizing: border-box;
   gap: 2px;
   padding: 2px;
   border: 1px solid var(--paper-rule);
-  border-radius: 0.5rem;
+  border-radius: var(--ctl-radius, 8px);
   background: var(--paper-subtle);
-  font-size: 12px;
+  font-size: 0.78rem;
 }
 
 .writing-mode-btn {
-  min-height: 36px;
+  display: inline-flex;
   align-items: center;
   justify-content: center;
+  gap: 0.25rem;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  padding: 0 0.55rem;
   border: 0;
-  border-radius: 0.3rem;
+  border-radius: 6px;
   background: transparent;
+  color: var(--paper-ink-soft);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
 }
 
 .writing-mode-btn[aria-pressed="true"] {
@@ -1499,10 +1510,6 @@ async function submitSecondDraft() {
 .writing-paper :deep(.answer-sheet) {
   flex: 1 1 auto;
   min-height: 0;
-}
-
-.writing-submit-btn {
-  min-height: 44px;
 }
 
 .writing-diff-toggle {
@@ -1612,10 +1619,10 @@ async function submitSecondDraft() {
   .writing-grid.has-paper,
   .writing-grid.has-paper:not(.has-confirm):not(.has-second) {
     display: grid;
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr);
     grid-template-rows: minmax(0, 1fr);
     align-items: stretch;
-    column-gap: 1.25rem;
+    column-gap: 1.1rem;
   }
 
   .writing-grid.has-paper.has-confirm,
@@ -1665,6 +1672,34 @@ async function submitSecondDraft() {
 
   .writing-paper {
     grid-area: paper;
+  }
+
+  .writing-paper :deep(.paper-page__toolbar) {
+    gap: 0.18rem;
+    padding: 0.18rem 0.25rem;
+    font-size: 11px;
+  }
+
+  .writing-paper :deep(.paper-page__toolbar button) {
+    min-width: 28px;
+    min-height: 28px;
+  }
+
+  .writing-paper :deep(.paper-page__btn),
+  .writing-paper :deep(.paper-page__seg),
+  .writing-paper :deep(.paper-page__icon-btn) {
+    padding: 0 0.34rem;
+  }
+
+  .writing-paper :deep(.paper-page__select) {
+    min-height: 28px;
+    max-width: 6.4rem;
+    padding: 0 0.3rem;
+    font-size: 11px;
+  }
+
+  .writing-paper :deep(.paper-page__select--width) {
+    max-width: 3.4rem;
   }
 
   .writing-confirm {

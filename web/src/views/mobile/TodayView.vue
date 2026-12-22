@@ -112,16 +112,6 @@ onBeforeUnmount(() => {
         <span class="mobile-brand-sub">四级</span>
       </div>
       <span class="mobile-topbar-spacer"></span>
-      <ThemeToggle v-if="isCompact" compact />
-      <RouterLink
-        to="/settings"
-        class="mobile-icon-btn"
-        aria-label="我的与设置"
-        title="我的与设置"
-        data-today-settings-link
-      >
-        <Settings aria-hidden="true" />
-      </RouterLink>
       <button
         type="button"
         class="mobile-icon-btn"
@@ -133,6 +123,16 @@ onBeforeUnmount(() => {
       >
         <RefreshCw aria-hidden="true" />
       </button>
+      <ThemeToggle v-if="isCompact" compact />
+      <RouterLink
+        to="/settings"
+        class="mobile-icon-btn"
+        aria-label="我的与设置"
+        title="我的与设置"
+        data-today-settings-link
+      >
+        <Settings aria-hidden="true" />
+      </RouterLink>
     </header>
 
     <main class="mobile-today-body">

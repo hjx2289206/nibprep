@@ -598,16 +598,6 @@ onBeforeUnmount(() => {
           <ArrowLeft aria-hidden="true" />
         </button>
         <h1>口袋精听</h1>
-        <ThemeToggle v-if="!props.embedded && isCompact" compact />
-        <RouterLink
-          v-if="!props.embedded"
-          to="/settings"
-          class="mobile-icon-btn"
-          aria-label="我的与设置"
-          title="我的与设置"
-        >
-          <Settings aria-hidden="true" />
-        </RouterLink>
         <button
           type="button"
           class="intensive-rate"
@@ -618,6 +608,16 @@ onBeforeUnmount(() => {
         >
           {{ rateLabel }}
         </button>
+        <ThemeToggle v-if="!props.embedded && isCompact" compact />
+        <RouterLink
+          v-if="!props.embedded"
+          to="/settings"
+          class="mobile-icon-btn"
+          aria-label="我的与设置"
+          title="我的与设置"
+        >
+          <Settings aria-hidden="true" />
+        </RouterLink>
       </div>
       <div v-if="tracks.length" class="intensive-picker">
         <select
@@ -780,17 +780,20 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 42px;
-  min-width: 58px;
-  padding: 0.3rem 0.65rem;
+  height: var(--mobile-ctl-h, 38px);
+  min-height: var(--mobile-ctl-h, 38px);
+  min-width: 52px;
+  padding: 0 0.65rem;
   border: 1px solid var(--paper-rule);
-  border-radius: 999px;
+  border-radius: var(--mobile-ctl-radius, 10px);
   background: var(--paper-surface);
   color: var(--paper-ink);
   font-size: 0.82rem;
   font-weight: 700;
+  line-height: 1;
   text-decoration: none;
   cursor: pointer;
+  box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
 }
 

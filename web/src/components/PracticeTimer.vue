@@ -105,12 +105,13 @@ onBeforeUnmount(() => {
   align-items: center;
   justify-content: center;
   gap: 0.28rem;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 0.5rem;
+  height: var(--bar-ctl-h, 36px);
+  min-height: var(--bar-ctl-h, 36px);
+  padding: 0 0.6rem;
+  border-radius: var(--ctl-radius, 8px);
   box-sizing: border-box;
   line-height: 1;
-  font-size: 0.72rem;
+  font-size: 0.78rem;
 }
 .timer > button svg {
   width: 14px;

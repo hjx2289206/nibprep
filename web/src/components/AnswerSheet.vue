@@ -2,7 +2,6 @@
 import { ref } from 'vue';
 import { Plus } from 'lucide-vue-next';
 import type { PaperStroke } from '@shared/paperInk';
-import PaperIconBtn from './PaperIconBtn.vue';
 import PaperPage from './PaperPage.vue';
 
 export interface WritingStrokeDelta extends PaperStroke {
@@ -129,13 +128,16 @@ function handleInkChange(strokes: PaperStroke[]) {
         >
           第 {{ p }} 页
         </button>
-        <PaperIconBtn
+        <button
           v-if="allowAddPage && !readonly"
-          label="加页"
+          type="button"
+          class="btn-muted answer-sheet__add-btn"
+          aria-label="加页"
+          title="加页"
           @click="addPage"
         >
-          <Plus />
-        </PaperIconBtn>
+          <Plus class="h-4 w-4" aria-hidden="true" />
+        </button>
       </div>
       <div v-if="$slots['footer-actions']" class="answer-sheet__actions">
         <slot name="footer-actions" />
@@ -174,6 +176,12 @@ function handleInkChange(strokes: PaperStroke[]) {
   flex-wrap: wrap;
   align-items: center;
   gap: 0.375rem;
+}
+
+.answer-sheet__add-btn {
+  width: var(--ctl-h, 40px);
+  min-width: var(--ctl-h, 40px);
+  padding: 0;
 }
 
 .answer-sheet__actions {

@@ -578,7 +578,6 @@ onBeforeUnmount(() => {
           </p>
         </div>
         <div class="ai-chat-top-actions">
-          <ThemeToggle v-if="isCompact" compact />
           <button
             type="button"
             class="btn-muted ai-chat-icon-action ai-chat-history-btn"
@@ -602,6 +601,7 @@ onBeforeUnmount(() => {
             <SlidersHorizontal class="ai-chat-btn-icon" aria-hidden="true" />
             <span class="ai-chat-action-text">档案</span>
           </RouterLink>
+          <ThemeToggle v-if="isCompact" compact />
         </div>
       </div>
 

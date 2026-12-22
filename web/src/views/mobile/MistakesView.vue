@@ -192,16 +192,6 @@ async function toggleMaster(item: ReviewItem) {
         >
           精听
         </RouterLink>
-        <ThemeToggle v-if="!props.embedded && isCompact" compact />
-        <RouterLink
-          v-if="!props.embedded"
-          to="/settings"
-          class="mobile-icon-btn"
-          aria-label="我的与设置"
-          title="我的与设置"
-        >
-          <Settings aria-hidden="true" />
-        </RouterLink>
         <button
           type="button"
           class="mobile-mistakes__refresh"
@@ -212,6 +202,16 @@ async function toggleMaster(item: ReviewItem) {
         >
           <RefreshCw class="mobile-mistakes__refresh-icon" :class="{ 'is-spinning': loading }" aria-hidden="true" />
         </button>
+        <ThemeToggle v-if="!props.embedded && isCompact" compact />
+        <RouterLink
+          v-if="!props.embedded"
+          to="/settings"
+          class="mobile-icon-btn"
+          aria-label="我的与设置"
+          title="我的与设置"
+        >
+          <Settings aria-hidden="true" />
+        </RouterLink>
       </div>
     </header>
 
@@ -301,16 +301,19 @@ async function toggleMaster(item: ReviewItem) {
 }
 
 .mobile-mistakes__refresh {
-  min-width: 42px;
-  min-height: 42px;
+  width: var(--mobile-ctl-h, 38px);
+  height: var(--mobile-ctl-h, 38px);
+  min-width: var(--mobile-ctl-h, 38px);
+  min-height: var(--mobile-ctl-h, 38px);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border: 1px solid var(--paper-rule);
-  border-radius: 10px;
-  background: var(--paper-surface);
+  border: 1px solid var(--ui-border-soft);
+  border-radius: var(--mobile-ctl-radius, 10px);
+  background: transparent;
   color: var(--paper-ink);
   cursor: pointer;
+  box-sizing: border-box;
 }
 
 .mobile-mistakes__refresh:disabled {

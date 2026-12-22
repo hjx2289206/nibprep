@@ -44,21 +44,24 @@ const { isDark, toggleDark } = useTheme();
 }
 
 .theme-toggle-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-width: 36px;
-  min-height: 36px;
+  min-width: var(--bar-ctl-h, 36px);
+  height: var(--bar-ctl-h, 36px);
+  min-height: var(--bar-ctl-h, 36px);
   padding: 0 9px;
   border: 1px solid var(--ui-border);
-  border-radius: 6px;
+  border-radius: var(--ctl-radius, 8px);
   background: transparent;
   color: var(--ui-ink-soft);
   font-size: 12px;
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
+  box-sizing: border-box;
   transition:
     background-color 0.14s ease,
     border-color 0.14s ease,
@@ -105,10 +108,19 @@ const { isDark, toggleDark } = useTheme();
 }
 
 .theme-toggle.is-compact .theme-toggle-btn {
-  min-width: 40px;
-  min-height: 40px;
+  width: var(--bar-ctl-h, 36px);
+  height: var(--bar-ctl-h, 36px);
+  min-width: var(--bar-ctl-h, 36px);
+  min-height: var(--bar-ctl-h, 36px);
   padding: 0;
-  border-radius: 50%;
+  border-radius: var(--ctl-radius, 8px);
+}
+
+.theme-toggle.is-compact .theme-toggle-btn::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 12px;
 }
 
 .theme-toggle-label {

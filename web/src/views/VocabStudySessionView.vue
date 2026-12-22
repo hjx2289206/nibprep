@@ -791,7 +791,6 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="study-top-tools">
-        <ThemeToggle compact surface="paper" />
         <button
           type="button"
           class="study-chip-btn"
@@ -815,6 +814,7 @@ onBeforeUnmount(() => {
           <Zap class="study-icon-sm" aria-hidden="true" />
           <span>斩词</span>
         </button>
+        <ThemeToggle compact surface="paper" />
       </div>
     </header>
 

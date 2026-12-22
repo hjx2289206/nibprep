@@ -494,16 +494,6 @@ onBeforeUnmount(() => {
         <h1>{{ headingText }}</h1>
         <span class="mobile-words-progress" data-testid="words-progress">{{ progressText }}</span>
       </div>
-      <ThemeToggle v-if="!props.embedded && isCompact" compact />
-      <RouterLink
-        v-if="!props.embedded"
-        to="/settings"
-        class="mobile-icon-btn"
-        aria-label="我的与设置"
-        title="我的与设置"
-      >
-        <Settings aria-hidden="true" />
-      </RouterLink>
       <div class="mobile-segmented" role="group" aria-label="词卡分类">
         <button
           type="button"
@@ -531,6 +521,16 @@ onBeforeUnmount(() => {
       >
         <RefreshCw aria-hidden="true" />
       </button>
+      <ThemeToggle v-if="!props.embedded && isCompact" compact />
+      <RouterLink
+        v-if="!props.embedded"
+        to="/settings"
+        class="mobile-icon-btn"
+        aria-label="我的与设置"
+        title="我的与设置"
+      >
+        <Settings aria-hidden="true" />
+      </RouterLink>
     </header>
 
     <main class="mobile-words-body">

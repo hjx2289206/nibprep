@@ -6,6 +6,7 @@ import PaperChoices from '../components/PaperChoices.vue';
 import PaperIconBtn from '../components/PaperIconBtn.vue';
 import PracticeDrawer from '../components/PracticeDrawer.vue';
 import PracticeTimer from '../components/PracticeTimer.vue';
+import ThemeToggle from '../components/ThemeToggle.vue';
 import ListeningTranscript from '../components/ListeningTranscript.vue';
 import AiTutorPanel from '../components/ai/AiTutorPanel.vue';
 import AiSceneDock, { type SceneRealItem } from '../components/ai/AiSceneDock.vue';
@@ -2643,7 +2644,7 @@ async function lookupOptionWord(payload: {
     <VocabPopover v-if="vocabPopover" :entry="vocabPopover" :saving="saving" @save="saveWord" @close="closeVocab" />
 
     <div class="paper-bar listen-top">
-      <div class="flex min-w-0 flex-1 items-center gap-1.5">
+      <div class="paper-bar-main listen-top-main">
         <span class="listen-brand">
           <Headphones class="h-3.5 w-3.5" aria-hidden="true" />
           听力
@@ -2674,7 +2675,7 @@ async function lookupOptionWord(payload: {
         </select>
       </div>
 
-      <div class="listen-top-actions">
+      <div class="paper-bar-actions listen-top-actions">
         <button
           v-if="attemptData"
           type="button"
@@ -2735,6 +2736,7 @@ async function lookupOptionWord(payload: {
           <Play v-else :size="18" :stroke-width="1.75" aria-hidden="true" />
           {{ wholeSectionPlayLabel }}
         </button>
+        <ThemeToggle compact surface="paper" />
       </div>
     </div>
 
@@ -3234,16 +3236,22 @@ async function lookupOptionWord(payload: {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  margin: 0 0 0.3rem;
-  padding-block: 0.05rem 0.3rem;
-  gap: 0.25rem 0.4rem;
+  margin: 0 0 0.4rem;
+  padding-block: 0.15rem 0.45rem;
+  gap: 0.4rem 0.6rem;
+}
+
+.listen-top-main {
+  flex: 1 1 12rem;
+  flex-wrap: nowrap;
 }
 
 .listen-top-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.3rem;
+  justify-content: flex-end;
+  gap: 0.35rem;
   margin-left: auto;
 }
 
@@ -3291,22 +3299,24 @@ async function lookupOptionWord(payload: {
 }
 
 .listen-select {
-  max-width: min(48vw, 30rem);
-  padding: 0.15rem 0.35rem;
-  font-size: 0.74rem;
+  flex: 1 1 10rem;
+  min-width: 8rem;
+  max-width: min(100%, 28rem);
 }
 
 .listen-btn {
   display: inline-flex;
   align-items: center;
-  gap: 0.2rem;
-  padding: 0.15rem 0.42rem;
-  border: 1px solid var(--paper-edge);
-  border-radius: 3px;
+  justify-content: center;
+  gap: 0.25rem;
+  padding: 0 0.55rem;
+  border: 1px solid var(--paper-rule);
+  border-radius: var(--ctl-radius, 8px);
   background: var(--paper-surface);
   color: var(--paper-ink);
-  font-size: 0.7rem;
-  line-height: 1.2;
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1;
   white-space: nowrap;
 }
 
@@ -3626,10 +3636,9 @@ async function lookupOptionWord(payload: {
   font-weight: 600;
 }
 
-.listen-page .listen-top-actions .listen-btn,
 .listen-page .listen-btn-snippet,
 .listen-preview .listen-btn {
-  min-height: 42px;
+  min-height: 36px;
 }
 
 .listen-group-result {
