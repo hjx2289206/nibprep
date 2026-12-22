@@ -14,14 +14,18 @@ import {
   clientPointToBlockUnit,
   clientPointToLineUnit,
   clientPointToWordAnchorUnit,
+  computeLineInkFitScale,
   computeWritingLines,
   convertWordAnchorPointsToBlock,
   encodeWordAnchorBlockId,
+  encodeWordRangeAnchorBlockId,
   paperAnchorBaseBlockId,
   paperPointToPageCss,
   paperStrokeWidthCss,
   parseWordAnchorBlockId,
+  parseWordRangeAnchorBlockId,
   pickInkBlockAt,
+  projectWordRangeRuns,
   roundPaperCoordinate,
   strokeInkSpace,
   syntheticWordAnchorRect,
@@ -374,5 +378,57 @@ describe('ink serialization and exam validation boundaries', () => {
     expect(validateExamInk([{ ...base, points: [[1201, 0, 0.5]] }]).ok).toBe(false);
     expect(validateExamInk([{ ...base, points: [[0, 0, 1.1]] }]).ok).toBe(false);
     expect(validateExamInk([{ ...base, points: [[0, Number.POSITIVE_INFINITY, 0.5]] }]).ok).toBe(false);
+  });
+
+  it('encodes multi-word ranges and splits wrapped highlights cleanly across narrow portrait lines', () => {
+    const rangeId = encodeWordRangeAnchorBlockId('para-A', 8, 4);
+    expect(rangeId).toBe('para-A#w4-8');
+    expect(parseWordRangeAnchorBlockId(rangeId)).toEqual({
+      blockId: 'para-A',
+      startWordIndex: 4,
+      endWordIndex: 8,
+    });
+    expect(parseWordAnchorBlockId(rangeId)).toEqual({ blockId: 'para-A', wordIndex: 4 });
+    expect(paperAnchorBaseBlockId(rangeId)).toBe('para-A');
+
+    // Words 4..5 sit on line 1 (y=100), words 6..7 wrap onto line 2 (y=128) on a 390px screen.
+    const runs = projectWordRangeRuns(
+      [
+        { x: 240, y: 100, width: 60, height: 20 },
+        { x: 306, y: 100, width: 54, height: 20 },
+        { x: 20, y: 128, width: 70, height: 20 },
+        { x: 96, y: 128, width: 64, height: 20 },
+      ],
+      'highlight',
+    );
+    expect(runs).toHaveLength(2);
+    expect(runs[0][0][0]).toBe(238);
+    expect(runs[0][2][0]).toBe(362);
+    expect(runs[0][0][1]).toBe(110);
+    expect(runs[1][0][0]).toBe(18);
+    expect(runs[1][2][0]).toBe(162);
+    expect(runs[1][0][1]).toBe(138);
+  });
+
+  it('fits wide-tablet line_100 writing ink horizontally without clipping on narrow phone screens', () => {
+    const wideStroke = {
+      strokeId: 's-wide',
+      pageNo: 1,
+      tool: 'pen' as const,
+      color: '#1f2937',
+      unit: 'line_100' as const,
+      points: [[100, 100, 0.5], [1900, 100, 0.5]] as [number, number, number][],
+    };
+    const tabletGeom: PaperInkGeometry = { width: 820, height: 900, lineSpacing: 36 };
+    const phoneGeom: PaperInkGeometry = { width: 350, height: 900, lineSpacing: 36 };
+    expect(computeLineInkFitScale([wideStroke], tabletGeom)).toBe(1);
+    const phoneScale = computeLineInkFitScale([wideStroke], phoneGeom);
+    expect(phoneScale).toBeLessThan(1);
+    expect(phoneScale).toBeGreaterThanOrEqual(0.35);
+    const mappedEnd = paperPointToPageCss('line_100', [1900, 100, 0.5], {
+      ...phoneGeom,
+      lineFitScaleX: phoneScale,
+    });
+    expect(mappedEnd![0]).toBeLessThanOrEqual(phoneGeom.width - 9.5);
   });
 });

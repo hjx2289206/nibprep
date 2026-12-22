@@ -214,7 +214,7 @@ onMounted(() => {
             <SlidersHorizontal class="vsh-icon-sm" aria-hidden="true" />
             换词书 / 改计划
           </button>
-          <button type="button" class="vsh-icon-btn" title="刷新" aria-label="刷新" @click="loadOverview">
+          <button v-if="!compact" type="button" class="vsh-icon-btn" title="刷新" aria-label="刷新" @click="loadOverview">
             <RefreshCw class="vsh-icon-sm" aria-hidden="true" />
           </button>
         </div>

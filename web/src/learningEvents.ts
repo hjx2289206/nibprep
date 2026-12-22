@@ -19,14 +19,19 @@ const EVENT_TYPE_LABELS: Record<string, string> = {
   'reading.item_revised': '修改作答',
   'listening.item_focused': '聚焦题目',
   'listening.choice_submitted': '提交作答',
+  'listening.hint_used': '使用听力提示',
+  'listening.segment_checked': '核对听力段',
+  'listening_segment_checked': '核对听力段',
   'listening.window_played': '播放片段',
   'listening.cue_replayed': '回听句子',
   'listening.subtitle_toggled': '字幕开关',
   'listening.dictation_checked': '听写核对',
+  'reading.material_checked': '核对阅读篇目',
   'vocab.lookup': '查词',
   'vocab.saved': '收藏单词',
   'vocab.unsaved': '取消收藏',
   'vocab.reviewed': '复习单词',
+  'vocab.study_rated': '背词评分',
   'vocab.independent_encounter': '独立遇词',
   'writing.draft_saved': '保存草稿',
   'writing.review_feedback_applied': '应用写作反馈',
@@ -63,8 +68,10 @@ const FEEDBACK_LABELS: Record<string, string> = {
 
 const RATING_LABELS: Record<string, string> = {
   again: '不认识',
+  unfamiliar: '不熟',
   hard: '模糊',
   known: '认识',
+  easy: '熟练',
 };
 
 export function learningDomainLabel(domain: string): string {
@@ -85,6 +92,22 @@ function shortId(value: unknown, max = 18): string {
   return trimmed.length > max ? `${trimmed.slice(0, max - 1)}…` : trimmed;
 }
 
+function formatHumanRef(value: unknown, kind: 'item' | 'segment' | 'cue'): string {
+  if (typeof value !== 'string' || !value.trim()) return '';
+  const trimmed = value.trim();
+  const segMatch = /^CET4-2025-(06|12)-([123])-SEG-([A-Za-z0-9]+)$/.exec(trimmed);
+  if (segMatch) return `${Number(segMatch[1])}月第${segMatch[2]}套 · 听力 ${segMatch[3]}`;
+  const itemMatch = /^CET4-2025-(06|12)-([123])-(\d{1,2})$/.exec(trimmed);
+  if (itemMatch) return `${Number(itemMatch[1])}月第${itemMatch[2]}套 · 第${Number(itemMatch[3])}题`;
+  const partMatch = /^CET4-2025-(06|12)-([123])-([A-Za-z0-9]+)$/.exec(trimmed);
+  if (partMatch) return `${Number(partMatch[1])}月第${partMatch[2]}套 · ${partMatch[3]}`;
+  const paperMatch = /^CET4-2025-(06|12)-([123])$/.exec(trimmed);
+  if (paperMatch) return `${Number(paperMatch[1])}月第${paperMatch[2]}套`;
+  if (kind === 'cue') return `句子 ${shortId(trimmed, 14)}`;
+  if (kind === 'segment') return `片段 ${shortId(trimmed, 14)}`;
+  return shortId(trimmed, 16);
+}
+
 /** Concise Chinese summary derived from refs/payload only (never raw content). */
 export function learningEventSummary(item: Pick<RecentFocusItem, 'domain' | 'eventType' | 'refs' | 'payload'>): string {
   const parts: string[] = [];
@@ -96,12 +119,12 @@ export function learningEventSummary(item: Pick<RecentFocusItem, 'domain' | 'eve
   } else if (typeof payload.word === 'string' && payload.word.trim()) {
     parts.push(payload.word.trim());
   } else {
-    const itemId = shortId(refs.itemId);
-    const cueId = shortId(refs.cueId ?? payload.cueId, 16);
-    const segmentId = shortId(refs.segmentId ?? refs.materialId, 16);
-    if (cueId) parts.push(`句 ${cueId}`);
-    else if (segmentId) parts.push(`段 ${segmentId}`);
-    else if (itemId) parts.push(`题 ${itemId}`);
+    const itemLabel = formatHumanRef(refs.itemId, 'item');
+    const segmentLabel = formatHumanRef(refs.segmentId ?? refs.materialId, 'segment');
+    const cueLabel = formatHumanRef(refs.cueId ?? payload.cueId, 'cue');
+    if (itemLabel) parts.push(itemLabel);
+    else if (segmentLabel) parts.push(segmentLabel);
+    else if (cueLabel) parts.push(cueLabel);
     else if (refs.workspaceId) parts.push(shortId(refs.workspaceId));
   }
 

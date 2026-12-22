@@ -4,8 +4,11 @@ import {
   PAPER_LINE_PAD_BOTTOM,
   PAPER_LINE_PAD_LEFT,
   PAPER_LINE_PAD_TOP,
+  computeLineInkFitScale,
   paperPointToPageCss,
   paperStrokeWidthCss,
+  parseWordRangeAnchorBlockId,
+  projectWordRangeRuns,
   strokeInkSpace,
   type PaperInkGeometry,
   type PaperInkRect,
@@ -41,6 +44,7 @@ export interface PaperInkLineGeometry {
 export interface PaperInkRenderOptions {
   getLineGeometry?: () => PaperInkLineGeometry | null;
   getAnchorRect?: (anchorBlockId: string) => PaperInkRect | null;
+  getWordRangeRects?: (anchorBlockId: string) => PaperInkRect[] | null;
   /** Resolve the paint color only; stored stroke colors remain untouched. */
   resolveColor?: (color: string) => string;
 }
@@ -142,7 +146,7 @@ export function usePaperInkRenderer(
     if (baseCanvas.width !== width) baseCanvas.width = width;
     if (baseCanvas.height !== height) baseCanvas.height = height;
     const lineGeometry = options.getLineGeometry?.() ?? null;
-    const geometry: PaperInkGeometry = {
+    const baseGeometry: PaperInkGeometry = {
       width: cssWidth,
       height: cssHeight,
       lineSpacing: lineGeometry?.lineSpacing,
@@ -150,7 +154,12 @@ export function usePaperInkRenderer(
       padLeft: lineGeometry?.padLeft ?? PAPER_LINE_PAD_LEFT,
       padBottom: lineGeometry?.padBottom ?? PAPER_LINE_PAD_BOTTOM,
     };
-    const frameKey = `${width}x${height}|${cssWidth}x${cssHeight}|${geometry.lineSpacing ?? ''}|${geometry.padTop}|${geometry.padLeft}`;
+    const lineFitScaleX = computeLineInkFitScale(committed, baseGeometry);
+    const geometry: PaperInkGeometry = {
+      ...baseGeometry,
+      lineFitScaleX,
+    };
+    const frameKey = `${width}x${height}|${cssWidth}x${cssHeight}|${geometry.lineSpacing ?? ''}|${lineFitScaleX.toFixed(3)}|${geometry.padTop}|${geometry.padLeft}`;
     if (!lastFrame || frameKey !== lastFrameKey) {
       lastFrameKey = frameKey;
       baseDirty = true;
@@ -220,12 +229,57 @@ export function usePaperInkRenderer(
     anchorBlockId?: string,
   ): void {
     if (points.length === 0) return;
+    const fallbackColor = color || '#1f2937';
+    const paintColor = options.resolveColor ? options.resolveColor(fallbackColor) : fallbackColor;
+    const scaleX = frame.canvasWidth / Math.max(1, frame.cssWidth);
+    const scaleY = frame.canvasHeight / Math.max(1, frame.cssHeight);
+
+    // Multi-word anchored marks re-project directly onto wrapped word bounding rects so
+    // highlights & underlines never drift or overflow across portrait widths.
+    const wordRange =
+      space === 'block_1000' && anchorBlockId ? parseWordRangeAnchorBlockId(anchorBlockId) : null;
+    if (wordRange && wordRange.endWordIndex > wordRange.startWordIndex && options.getWordRangeRects) {
+      const rects = options.getWordRangeRects(anchorBlockId!);
+      if (rects && rects.length > 0) {
+        const runs = projectWordRangeRuns(rects, tool === 'highlighter' ? 'highlight' : 'underline');
+        const avgHeight =
+          rects.reduce((sum, rect) => sum + rect.height, 0) / Math.max(1, rects.length);
+        const widthCss =
+          tool === 'highlighter'
+            ? Math.max(12, avgHeight * 0.85)
+            : Math.max(2, unitScaleCss(space, tool, width, frame, anchorBlockId));
+        const size = Math.max(0.8, widthCss * scaleX);
+        ctx.save();
+        if (tool === 'highlighter') ctx.globalAlpha = 0.32;
+        ctx.fillStyle = paintColor;
+        for (const run of runs) {
+          const pixelRun = run.map<[number, number, number]>(([x, y, p]) => [
+            x * scaleX,
+            y * scaleY,
+            clampPressure(p),
+          ]);
+          const outline = getStroke(pixelRun, {
+            last: true,
+            size,
+            thinning: 0,
+            smoothing: 0.3,
+            streamline: 0.3,
+            simulatePressure: false,
+          });
+          if (outline.length) {
+            ctx.fill(new Path2D(getSvgPathFromStroke(outline)));
+          }
+        }
+        ctx.restore();
+        return;
+      }
+    }
+
     const pixelPoints = mapPointsToPixels(points, space, frame, anchorBlockId);
     if (!pixelPoints.length) return;
     const widthCss = unitScaleCss(space, tool, width, frame, anchorBlockId);
     if (!(widthCss > 0)) return;
-    const backingScale = frame.canvasWidth / Math.max(1, frame.cssWidth);
-    const size = Math.max(0.6, widthCss * backingScale);
+    const size = Math.max(0.6, widthCss * scaleX);
     const outline = getStroke(pixelPoints, {
       // Use the actual pen tip rather than extrapolating a smoothed endpoint.
       last: true,
@@ -237,8 +291,6 @@ export function usePaperInkRenderer(
     });
     if (!outline.length) return;
     const path = new Path2D(getSvgPathFromStroke(outline));
-    const fallbackColor = color || '#1f2937';
-    const paintColor = options.resolveColor ? options.resolveColor(fallbackColor) : fallbackColor;
     ctx.save();
     if (tool === 'highlighter') ctx.globalAlpha = 0.32;
     ctx.fillStyle = paintColor;

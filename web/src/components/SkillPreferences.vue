@@ -190,7 +190,7 @@ async function rollback(targetSkillId: string): Promise<void> {
         body: JSON.stringify({ targetSkillId }),
       },
     );
-    notice.value = res.activePreference ? '已回退到上一条已确认偏好' : '已恢复默认基线策略';
+    notice.value = res.activePreference ? '已回退到上一条已确认偏好' : '已恢复默认教学方式';
     await loadAll();
   } catch (err) {
     error.value = errorMessage(err);
@@ -309,7 +309,7 @@ onMounted(loadAll);
     <template v-else>
       <div class="skill-pref-list" data-skill-pref-active>
         <p v-if="activePreferences.length === 0" class="skill-pref-empty">
-          尚未设置个人教学偏好，当前按各 Skill 默认基线策略讲解。
+          尚未设置个人教学偏好，当前按默认教学方式讲解。
         </p>
         <article
           v-for="pref in activePreferences"

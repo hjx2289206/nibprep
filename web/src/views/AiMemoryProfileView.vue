@@ -26,7 +26,6 @@ import {
   type AiMemory,
   type AiProfileResponse,
 } from '../api/ai';
-import ThemeToggle from '../components/ThemeToggle.vue';
 import SkillPreferences from '../components/SkillPreferences.vue';
 import type { LearningStateResponse } from '@shared/learning/events';
 import {
@@ -321,7 +320,6 @@ onMounted(async () => {
         <h1 class="ai-profile-title">学习档案与 AI 记忆</h1>
       </div>
       <div class="ai-profile-top-actions">
-        <ThemeToggle surface="paper" />
         <RouterLink to="/ai" class="btn-muted ai-profile-link">返回 AI 对话</RouterLink>
         <button type="button" class="btn-muted ai-profile-refresh" :disabled="loading" @click="loadAll">
           <RefreshCw class="ai-profile-icon" :class="{ 'ai-spin': loading }" aria-hidden="true" />
@@ -496,7 +494,7 @@ onMounted(async () => {
               :to="learningEventRoute(item)"
               :data-learning-focus-domain="item.domain"
             >
-              {{ learningDomainLabel(item.domain) }} · {{ learningEventSummary(item) }}
+              {{ learningEventSummary(item) ? `${learningDomainLabel(item.domain)} · ${learningEventSummary(item)}` : learningDomainLabel(item.domain) }}
             </RouterLink>
           </div>
 
@@ -537,7 +535,7 @@ onMounted(async () => {
               已保存的长期记忆
             </h2>
             <p class="ai-memory-subtitle">
-              可查看、修改、归档、驳回或删除。删除会递增记忆版本并使相关会话摘要、缓存、向量与在途任务失效。
+              可查看、修改、归档或删除；删除后 AI 讲解将不再引用该记忆。
             </p>
           </div>
           <div class="ai-memory-head-actions">

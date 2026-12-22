@@ -58,6 +58,7 @@ export interface PaperInkGeometry {
   width: number;
   height: number;
   lineSpacing?: number;
+  lineFitScaleX?: number;
   padTop?: number;
   padLeft?: number;
   padBottom?: number;
@@ -86,16 +87,141 @@ export function encodeWordAnchorBlockId(blockId: string, wordIndex: number): str
   return `${blockId}${PAPER_WORD_ANCHOR_SEPARATOR}${safeIndex}`;
 }
 
+export function encodeWordRangeAnchorBlockId(
+  blockId: string,
+  startWordIndex: number,
+  endWordIndex: number,
+): string {
+  const start = Number.isInteger(startWordIndex) && startWordIndex >= 0 ? startWordIndex : 0;
+  const end = Number.isInteger(endWordIndex) && endWordIndex >= 0 ? endWordIndex : start;
+  const lo = Math.min(start, end);
+  const hi = Math.max(start, end);
+  return lo === hi
+    ? `${blockId}${PAPER_WORD_ANCHOR_SEPARATOR}${lo}`
+    : `${blockId}${PAPER_WORD_ANCHOR_SEPARATOR}${lo}-${hi}`;
+}
+
+export function parseWordRangeAnchorBlockId(
+  anchorId: string,
+): { blockId: string; startWordIndex: number; endWordIndex: number } | null {
+  const separatorAt = anchorId.lastIndexOf(PAPER_WORD_ANCHOR_SEPARATOR);
+  if (separatorAt <= 0) return null;
+  const rangeRaw = anchorId.slice(separatorAt + PAPER_WORD_ANCHOR_SEPARATOR.length);
+  const match = /^(\d+)(?:-(\d+))?$/.exec(rangeRaw);
+  if (!match) return null;
+  const startWordIndex = Number(match[1]);
+  const endWordIndex = match[2] !== undefined ? Number(match[2]) : startWordIndex;
+  if (
+    !Number.isSafeInteger(startWordIndex) ||
+    !Number.isSafeInteger(endWordIndex) ||
+    startWordIndex < 0 ||
+    endWordIndex < startWordIndex
+  ) {
+    return null;
+  }
+  return {
+    blockId: anchorId.slice(0, separatorAt),
+    startWordIndex,
+    endWordIndex,
+  };
+}
+
 export function parseWordAnchorBlockId(
   anchorId: string,
 ): { blockId: string; wordIndex: number } | null {
-  const separatorAt = anchorId.lastIndexOf(PAPER_WORD_ANCHOR_SEPARATOR);
-  if (separatorAt <= 0) return null;
-  const indexRaw = anchorId.slice(separatorAt + PAPER_WORD_ANCHOR_SEPARATOR.length);
-  if (!/^\d+$/.test(indexRaw)) return null;
-  const wordIndex = Number(indexRaw);
-  if (!Number.isSafeInteger(wordIndex) || wordIndex < 0) return null;
-  return { blockId: anchorId.slice(0, separatorAt), wordIndex };
+  const range = parseWordRangeAnchorBlockId(anchorId);
+  if (!range) return null;
+  return { blockId: range.blockId, wordIndex: range.startWordIndex };
+}
+
+/**
+ * Projects a sequence of anchored word rects into line-wrapped stroke runs in page CSS space.
+ * Ensures multi-word highlights and underlines stay aligned to exact words across viewport reflow.
+ */
+export function projectWordRangeRuns(
+  wordRects: readonly PaperInkRect[],
+  mode: 'highlight' | 'underline',
+): Array<Array<[number, number, number]>> {
+  const valid = wordRects.filter((rect) => rect.width > 0 && rect.height > 0);
+  if (valid.length === 0) return [];
+
+  interface LineGroup {
+    minX: number;
+    maxX: number;
+    sumCenterY: number;
+    maxBottom: number;
+    sumHeight: number;
+    count: number;
+  }
+
+  const lines: LineGroup[] = [];
+  for (const rect of valid) {
+    const centerY = rect.y + rect.height / 2;
+    const bottom = rect.y + rect.height;
+    const current = lines[lines.length - 1];
+    if (current) {
+      const avgCenterY = current.sumCenterY / current.count;
+      const avgHeight = current.sumHeight / current.count;
+      if (Math.abs(centerY - avgCenterY) <= Math.max(rect.height, avgHeight) * 0.65) {
+        current.minX = Math.min(current.minX, rect.x);
+        current.maxX = Math.max(current.maxX, rect.x + rect.width);
+        current.sumCenterY += centerY;
+        current.maxBottom = Math.max(current.maxBottom, bottom);
+        current.sumHeight += rect.height;
+        current.count += 1;
+        continue;
+      }
+    }
+    lines.push({
+      minX: rect.x,
+      maxX: rect.x + rect.width,
+      sumCenterY: centerY,
+      maxBottom: bottom,
+      sumHeight: rect.height,
+      count: 1,
+    });
+  }
+
+  const padX = mode === 'highlight' ? 2 : 0;
+  return lines.map((line) => {
+    const x0 = Math.max(0, line.minX - padX);
+    const x1 = Math.max(x0 + 2, line.maxX + padX);
+    const y =
+      mode === 'highlight'
+        ? line.sumCenterY / line.count
+        : line.maxBottom - 1;
+    const midX = (x0 + x1) / 2;
+    return [
+      [x0, y, 0.5],
+      [midX, y, 0.5],
+      [x1, y, 0.5],
+    ];
+  });
+}
+
+/**
+ * Computes a horizontal fit scale (<= 1) for `line_100` writing strokes so handwriting
+ * written on a wide tablet never clips off the right edge when viewed on a narrow phone.
+ */
+export function computeLineInkFitScale(
+  strokes: readonly PaperStroke[],
+  geometry: Pick<PaperInkGeometry, 'width' | 'lineSpacing' | 'padLeft'>,
+): number {
+  const spacing = geometry.lineSpacing;
+  if (!(typeof spacing === 'number' && Number.isFinite(spacing) && spacing > 0)) return 1;
+  const padLeft = geometry.padLeft ?? PAPER_LINE_PAD_LEFT;
+  const available = geometry.width - padLeft - 10;
+  if (!(available > 24)) return 1;
+  let maxExtent = 0;
+  for (const stroke of strokes) {
+    if (stroke.unit !== 'line_100') continue;
+    for (const point of stroke.points) {
+      const extent = (point[0] / PAPER_LINE_UNIT) * spacing;
+      if (extent > maxExtent) maxExtent = extent;
+    }
+  }
+  if (maxExtent <= available) return 1;
+  return Math.max(0.35, available / maxExtent);
 }
 
 export function paperAnchorBaseBlockId(anchorId: string): string {
@@ -266,8 +392,14 @@ export function paperPointToPageCss(
     if (!(typeof spacing === 'number' && Number.isFinite(spacing) && spacing > 0)) return null;
     const padLeft = geometry.padLeft ?? PAPER_LINE_PAD_LEFT;
     const padTop = geometry.padTop ?? PAPER_LINE_PAD_TOP;
+    const fitX =
+      typeof geometry.lineFitScaleX === 'number' &&
+      Number.isFinite(geometry.lineFitScaleX) &&
+      geometry.lineFitScaleX > 0
+        ? geometry.lineFitScaleX
+        : 1;
     return [
-      padLeft + (point[0] / PAPER_LINE_UNIT) * spacing,
+      padLeft + (point[0] / PAPER_LINE_UNIT) * spacing * fitX,
       padTop + (point[1] / PAPER_LINE_UNIT) * spacing,
       pressure,
     ];

@@ -25,7 +25,19 @@ const activeView = computed(() => (activeTab.value === 'devices' ? DevicesView :
   <div class="settings-page" data-page="settings">
     <div class="settings-tabs-wrap">
       <div class="settings-tabs-inner">
-        <h1 class="settings-tabs-title">我的与设置</h1>
+        <div class="flex flex-wrap items-baseline gap-2">
+          <h1 class="settings-tabs-title">我的与设置</h1>
+          <span
+            v-if="authStatus?.displayName || authStatus?.username"
+            class="text-xs text-stone-500"
+            data-settings-account
+          >
+            {{ authStatus.displayName || authStatus.username }}
+            <template v-if="authStatus.username && authStatus.displayName && authStatus.displayName !== authStatus.username">
+              (@{{ authStatus.username }})
+            </template>
+          </span>
+        </div>
         <nav class="settings-tabs" role="tablist" aria-label="我的与设置分类">
           <RouterLink
             to="/settings?tab=profile"
@@ -43,7 +55,7 @@ const activeView = computed(() => (activeTab.value === 'devices' ? DevicesView :
             :aria-selected="activeTab === 'devices'"
             :class="{ 'is-active': activeTab === 'devices' }"
           >
-            设备、隐私与主题
+            设备与隐私
           </RouterLink>
         </nav>
       </div>

@@ -26,13 +26,17 @@ import {
   clientPointToBlockUnit,
   clientPointToLineUnit,
   clientPointToWordAnchorUnit,
+  computeLineInkFitScale,
   computeWritingLines,
   convertWordAnchorPointsToBlock,
   encodeWordAnchorBlockId,
+  encodeWordRangeAnchorBlockId,
   paperAnchorBaseBlockId,
   paperPointToPageCss,
   parseWordAnchorBlockId,
+  parseWordRangeAnchorBlockId,
   pickInkBlockAt,
+  projectWordRangeRuns,
   roundPaperCoordinate,
   strokeInkSpace,
   syntheticWordAnchorRect,
@@ -449,6 +453,69 @@ function getBlockRectForRender(anchorBlockId: string): PaperInkRect | null {
   return baseRectForElement(blockEls.get(anchorBlockId) ?? null);
 }
 
+function getWordRangeRectsForRender(anchorBlockId: string): PaperInkRect[] | null {
+  const range = parseWordRangeAnchorBlockId(anchorBlockId);
+  if (!range || range.endWordIndex <= range.startWordIndex) return null;
+  const words = getBlockWords(range.blockId);
+  if (words.length === 0) return null;
+  const rects: PaperInkRect[] = [];
+  const hi = Math.min(range.endWordIndex, words.length - 1);
+  for (let i = range.startWordIndex; i <= hi; i += 1) {
+    const rect = baseRectForElement(words[i]);
+    if (rect) rects.push(rect);
+  }
+  return rects.length > 0 ? rects : null;
+}
+
+function resolveWordRangeForStroke(
+  blockId: string,
+  wordEl: HTMLElement,
+  points: PaperStroke['points'],
+  tool: 'pen' | 'highlighter',
+): string | null {
+  const originRect = baseRectForElement(wordEl);
+  if (!originRect) return null;
+  let minX = Number.POSITIVE_INFINITY;
+  let maxX = Number.NEGATIVE_INFINITY;
+  let minY = Number.POSITIVE_INFINITY;
+  let maxY = Number.NEGATIVE_INFINITY;
+  for (const [ox, oy] of points) {
+    const px = originRect.x + ox;
+    const py = originRect.y + oy;
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (py < minY) minY = py;
+    if (py > maxY) maxY = py;
+  }
+  const spanX = maxX - minX;
+  const spanY = maxY - minY;
+  // Convert horizontal phrase highlights & underlines into reflow-safe word ranges;
+  // leave freehand vertical/diagonal scribbles in raw pixel offsets.
+  const isPhraseMark =
+    tool === 'highlighter'
+      ? spanX >= 20
+      : spanX >= 28 && spanX >= spanY * 1.8 && spanY <= Math.max(40, originRect.height * 1.8);
+  if (!isPhraseMark) return null;
+  const words = getBlockWords(blockId);
+  if (words.length < 2) return null;
+  let firstHit = -1;
+  let lastHit = -1;
+  const padY = tool === 'highlighter' ? 6 : 10;
+  for (let i = 0; i < words.length; i += 1) {
+    const rect = baseRectForElement(words[i]);
+    if (!rect) continue;
+    const overlapsX = rect.x + rect.width >= minX - 2 && rect.x <= maxX + 2;
+    const overlapsY = rect.y + rect.height >= minY - padY && rect.y <= maxY + padY;
+    if (overlapsX && overlapsY) {
+      if (firstHit < 0) firstHit = i;
+      lastHit = i;
+    }
+  }
+  if (firstHit < 0 || lastHit <= firstHit) return null;
+  const encoded = encodeWordRangeAnchorBlockId(blockId, firstHit, lastHit);
+  return encoded.length <= PAPER_ANCHOR_BLOCK_ID_MAX_LENGTH ? encoded : null;
+}
+
 function resolveBlockAnchorAt(clientX: number, clientY: number): string | null {
   if (props.writing) return null;
   if (blockEls.size === 0) collectBlocks();
@@ -476,7 +543,7 @@ function currentGeometry(): PaperInkGeometry {
     const rect = getBlockRectForRender(id);
     if (rect) blocks[id] = rect;
   }
-  return {
+  const baseGeom: PaperInkGeometry = {
     width: cssWidth,
     height: cssHeight,
     lineSpacing: lineSpacingPx.value,
@@ -484,6 +551,10 @@ function currentGeometry(): PaperInkGeometry {
     padLeft: PAPER_LINE_PAD_LEFT,
     padBottom: PAPER_LINE_PAD_BOTTOM,
     blocks,
+  };
+  return {
+    ...baseGeom,
+    lineFitScaleX: computeLineInkFitScale(displayedStrokes.value, baseGeom),
   };
 }
 
@@ -534,6 +605,7 @@ const renderer = usePaperInkRenderer(canvasRef, surfaceRef, {
     };
   },
   getAnchorRect: (id) => getBlockRectForRender(id),
+  getWordRangeRects: (id) => getWordRangeRectsForRender(id),
 });
 const gestures = usePaperGestures({
   sheetRef: surfaceRef,
@@ -873,11 +945,22 @@ function eraseNear(point: [number, number, number]): boolean {
   for (const stroke of strokes) {
     const space = strokeInkSpace(stroke);
     const blockId = space === 'block_1000' ? stroke.anchorBlockId : undefined;
-    const hit = stroke.points.some((strokePoint) => {
-      const mapped = paperPointToPageCss(space, strokePoint, geometry, blockId);
-      if (!mapped) return false;
-      return Math.hypot(mapped[0] - target[0], mapped[1] - target[1]) <= radius;
-    });
+    const rangeRects = blockId ? getWordRangeRectsForRender(blockId) : null;
+    const hit = rangeRects
+      ? projectWordRangeRuns(
+          rangeRects,
+          stroke.tool === 'highlighter' ? 'highlight' : 'underline',
+        ).some((run) => {
+          const [p0, , p2] = run;
+          if (!p0 || !p2) return false;
+          const clampedX = Math.max(p0[0], Math.min(p2[0], target[0]));
+          return Math.hypot(clampedX - target[0], p0[1] - target[1]) <= Math.max(radius, 14);
+        })
+      : stroke.points.some((strokePoint) => {
+          const mapped = paperPointToPageCss(space, strokePoint, geometry, blockId);
+          if (!mapped) return false;
+          return Math.hypot(mapped[0] - target[0], mapped[1] - target[1]) <= radius;
+        });
     if (hit) removed.push(stroke);
     else kept.push(stroke);
   }
@@ -1248,6 +1331,15 @@ function handlePointerUp(e: PointerEvent): void {
   ) {
     if (wordAnchorPointsInRange(points)) {
       finalPoints = clampPaperBlockPoints(points);
+      const rangeAnchor = resolveWordRangeForStroke(
+        strokeWordBlockId,
+        strokeWordEl,
+        finalPoints,
+        currentTool === 'highlighter' ? 'highlighter' : 'pen',
+      );
+      if (rangeAnchor) {
+        finalAnchorBlockId = rangeAnchor;
+      }
     } else {
       const wordRect = baseRectForElement(strokeWordEl);
       const blockRect = baseRectForElement(blockEls.get(strokeWordBlockId) ?? null);
@@ -1926,13 +2018,13 @@ onBeforeUnmount(() => {
               class="paper-page__seg paper-page__seg--black"
               :aria-pressed="tool === 'pen'"
               aria-label="钢笔"
-              title="黑笔"
+              :title="paperDark ? '浅墨笔' : '黑笔'"
               data-pen="black"
               :disabled="readonly"
               @click="setTool('pen')"
             >
               <PenTool class="h-3.5 w-3.5" aria-hidden="true" />
-              黑笔
+              {{ paperDark ? '墨笔' : '黑笔' }}
             </button>
             <button
               type="button"

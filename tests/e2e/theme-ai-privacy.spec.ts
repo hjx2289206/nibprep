@@ -35,7 +35,7 @@ async function drawMouseStrokeOnCanvas(page: Page): Promise<void> {
   await page.mouse.up();
 }
 
-test('theme: UI dark and paper dark toggle independently in all four combinations and persist', async ({
+test('theme: unified dark mode toggles UI and paper together and persists', async ({
   page,
 }) => {
   const backend = await startInMemoryBackend(page);
@@ -47,12 +47,9 @@ test('theme: UI dark and paper dark toggle independently in all four combination
     await expect(html).toHaveAttribute('data-ui-dark', 'false');
     await expect(html).toHaveAttribute('data-paper-dark', 'false');
 
-    const uiToggle = page.locator('[data-theme-toggle="ui"]').first();
-    const paperToggle = page.locator('[data-theme-toggle="paper"]').first();
-    await expect(uiToggle).toBeVisible();
-    await expect(paperToggle).toBeVisible();
-    await expect(uiToggle).toHaveAttribute('aria-pressed', 'false');
-    await expect(paperToggle).toHaveAttribute('aria-pressed', 'false');
+    const darkToggle = page.locator('[data-theme-toggle="dark"]').first();
+    await expect(darkToggle).toBeVisible();
+    await expect(darkToggle).toHaveAttribute('aria-pressed', 'false');
 
     const readColors = () =>
       page.evaluate(async () => {
@@ -67,53 +64,33 @@ test('theme: UI dark and paper dark toggle independently in all four combination
     const light = await readColors();
     expect(light.shellBg).not.toBe('');
 
-    // 1) UI dark only: chrome changes while the paper surface stays light.
-    await uiToggle.click();
+    // 1) Toggle dark mode on: both UI chrome and paper surface switch together.
+    await darkToggle.click();
     await expect(html).toHaveAttribute('data-ui-dark', 'true');
-    await expect(html).toHaveAttribute('data-paper-dark', 'false');
-    await expect(uiToggle).toHaveAttribute('aria-pressed', 'true');
-    await expect(paperToggle).toHaveAttribute('aria-pressed', 'false');
-    const uiOnly = await readColors();
-    expect(uiOnly.body).not.toBe(light.body);
-    expect(uiOnly.shellBg).toBe(light.shellBg);
-
-    // 2) Both dark.
-    await paperToggle.click();
     await expect(html).toHaveAttribute('data-paper-dark', 'true');
-    await expect(paperToggle).toHaveAttribute('aria-pressed', 'true');
-    const both = await readColors();
-    expect(both.body).toBe(uiOnly.body);
-    expect(both.shellBg).not.toBe(light.shellBg);
+    await expect(darkToggle).toHaveAttribute('aria-pressed', 'true');
+    const dark = await readColors();
+    expect(dark.body).not.toBe(light.body);
+    expect(dark.shellBg).not.toBe(light.shellBg);
 
-    // 3) Paper dark only: restore UI light.
-    await uiToggle.click();
+    // 2) Toggle back to light.
+    await darkToggle.click();
     await expect(html).toHaveAttribute('data-ui-dark', 'false');
-    await expect(html).toHaveAttribute('data-paper-dark', 'true');
-    const paperOnly = await readColors();
-    expect(paperOnly.body).toBe(light.body);
-    expect(paperOnly.shellBg).toBe(both.shellBg);
-
-    // 4) Back to light/light.
-    await paperToggle.click();
     await expect(html).toHaveAttribute('data-paper-dark', 'false');
+    await expect(darkToggle).toHaveAttribute('aria-pressed', 'false');
     const back = await readColors();
     expect(back.body).toBe(light.body);
     expect(back.shellBg).toBe(light.shellBg);
 
-    // Persist both flags across reload.
-    await uiToggle.click();
-    await paperToggle.click();
+    // 3) Persist across reload.
+    await darkToggle.click();
     await expect(html).toHaveAttribute('data-ui-dark', 'true');
     await expect(html).toHaveAttribute('data-paper-dark', 'true');
     await page.reload();
     await expect(page.locator('.page-shell').first()).toBeVisible();
     await expect(html).toHaveAttribute('data-ui-dark', 'true');
     await expect(html).toHaveAttribute('data-paper-dark', 'true');
-    await expect(page.locator('[data-theme-toggle="ui"]').first()).toHaveAttribute(
-      'aria-pressed',
-      'true',
-    );
-    await expect(page.locator('[data-theme-toggle="paper"]').first()).toHaveAttribute(
+    await expect(page.locator('[data-theme-toggle="dark"]').first()).toHaveAttribute(
       'aria-pressed',
       'true',
     );
@@ -254,7 +231,7 @@ test('device pairing with a one-time code, session persistence, and self-revoke 
   try {
     await page.goto('/pair');
     await expect(page.locator('[data-pair-state="unpaired"]')).toBeVisible({ timeout: 10000 });
-    await page.locator('[data-pair-platform]').selectOption('tablet');
+    await expect(page.locator('[data-detected-platform-banner]')).toBeVisible();
     await page.locator('[data-pair-label]').fill('书房平板');
 
     await page.locator('[data-pair-code]').fill('WRONG-CODE');
@@ -319,16 +296,13 @@ test('mobile Today exposes four tabs and settings entry; theme toggles live in s
     await expect(page).toHaveURL(/\/today$/);
     await page.locator('[data-today-settings-link]').click();
     await expect(page).toHaveURL(/\/settings$/);
-    await page.getByRole('tab', { name: '设备、隐私与主题', exact: true }).click();
+    await page.getByRole('tab', { name: '设备与隐私', exact: true }).click();
     await expect(page).toHaveURL(/\/settings\?tab=devices$/);
-    const uiToggle = page.locator('[data-theme-toggle="ui"]').first();
-    const paperToggle = page.locator('[data-theme-toggle="paper"]').first();
-    await expect(uiToggle).toBeVisible();
-    await expect(paperToggle).toBeVisible();
+    const darkToggle = page.locator('[data-theme-toggle="dark"]').first();
+    await expect(darkToggle).toBeVisible();
 
-    await uiToggle.click();
+    await darkToggle.click();
     await expect(html).toHaveAttribute('data-ui-dark', 'true');
-    await paperToggle.click();
     await expect(html).toHaveAttribute('data-paper-dark', 'true');
     await expectNoHorizontalOverflow(page);
 
@@ -352,7 +326,7 @@ test('AI no-model fallback is explicit and independent session lifecycle works',
     await expect(sidebar).toBeHidden();
     await page.locator('[data-ai-history-toggle]').click();
     await expect(sidebar).toBeVisible();
-    await expect(page.locator('.ai-session-empty')).toContainText('还没有历史会话');
+    await expect(page.locator('.ai-session-empty')).toContainText('暂无对话');
     await page.locator('.ai-session-close').click();
     await expect(sidebar).toBeHidden();
 
@@ -847,22 +821,22 @@ test('AI harness expands while running, collapses to one line with visible error
     const doneHarness = page.locator('[data-ai-harness][data-ai-harness-state="done"]');
     await expect(doneHarness).toBeVisible({ timeout: 12000 });
     await expect(doneHarness).toHaveAttribute('data-ai-harness-expanded', 'false');
-    await expect(doneHarness.locator('[data-ai-harness-summary]')).toContainText('已完成 2 步操作');
+    await expect(doneHarness.locator('[data-ai-harness-summary]')).toContainText('已深度思考 1.2s');
+    await expect(doneHarness.locator('[data-ai-harness-summary]')).toContainText('执行 2 步');
     await expect(doneHarness.locator('[data-ai-harness-summary]')).toContainText('1 步未完成');
     await expect(doneHarness.locator('[data-ai-harness-error]')).toContainText('浏览器阻止自动播放');
-    await expect(page.locator('[data-ai-thinking-summary]')).toContainText('已深度思考 1.2s');
     expect(await page.locator('body').innerText()).not.toContain('内部思维链原文不应出现');
 
     await doneHarness.locator('[data-ai-harness-toggle]').click();
     await expect(doneHarness).toHaveAttribute('data-ai-harness-expanded', 'true');
+    await expect(page.locator('[data-ai-thinking-summary]')).toContainText('已深度思考 1.2s');
     await doneHarness.locator('[data-ai-harness-tool="get_item_detail"]').click();
     const detail = doneHarness.locator('[data-ai-harness-detail]');
-    await expect(detail).toContainText('get_item_detail');
+    await expect(detail).toContainText('读取真题内容与权限');
     await expect(detail).toContainText('itemId=CET4-2025-12-1-46');
     await expect(detail).toContainText('已读取第 46 题题干与选项');
-    await expect(detail).toContainText('42ms');
     await doneHarness.locator('[data-ai-harness-tool="audio_play_cue_loop"]').click();
-    await expect(doneHarness.locator('[data-ai-harness-detail]')).toContainText('AUTOPLAY_BLOCKED');
+    await expect(doneHarness.locator('[data-ai-harness-detail]')).toContainText('浏览器阻止自动播放');
     await expect(doneHarness.locator('[data-ai-harness-detail]')).toContainText('页面动作执行失败');
 
     await page.reload();

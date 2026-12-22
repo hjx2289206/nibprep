@@ -244,7 +244,7 @@ test('平板与电脑顶栏仅四入口加设置；真卷内只留返回；管�
     await page.getByRole('link', { name: '我的与设置', exact: true }).click();
     await expect(page).toHaveURL(/\/settings$/);
     await expect(page.locator('[data-page="settings"]')).toBeVisible();
-    await page.getByRole('tab', { name: '设备、隐私与主题', exact: true }).click();
+    await page.getByRole('tab', { name: '设备与隐私', exact: true }).click();
     await expect(page).toHaveURL(/\/settings\?tab=devices$/);
     const admin = page.locator('[data-settings-admin]');
     await expect(admin).toBeVisible();

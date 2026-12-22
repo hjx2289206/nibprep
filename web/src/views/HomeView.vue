@@ -282,7 +282,7 @@ function openDemo(path: string) {
   <div class="page-shell home-shelf" data-page="home-shelf">
     <!-- Single continuation strip: one place to resume, no duplicated cards/stats. -->
     <section
-      v-if="learningState?.recordingPaused || recentFocusItem"
+      v-if="!selectedPaper && (learningState?.recordingPaused || recentFocusItem)"
       class="panel home-continuation"
       data-home-continuation
     >

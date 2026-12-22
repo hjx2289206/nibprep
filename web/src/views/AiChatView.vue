@@ -150,7 +150,13 @@ const contextChips = computed(() => {
   const workspace = queryString('workspaceId');
   if (paper) chips.push({ label: '试卷', value: formatPaperItemLabel(paper) });
   if (item) chips.push({ label: '题目', value: formatPaperItemLabel(item) });
-  if (segment) chips.push({ label: '听力段', value: segment });
+  if (segment) {
+    const segMatch = /^CET4-2025-(06|12)-([123])-SEG-([A-Za-z0-9]+)$/.exec(segment);
+    chips.push({
+      label: '听力段',
+      value: segMatch ? `${Number(segMatch[1])}月第${segMatch[2]}套 · ${segMatch[3]}` : formatPaperItemLabel(segment),
+    });
+  }
   if (selection) chips.push({ label: '圈选', value: selection.slice(0, 32) });
   if (workspace) chips.push({ label: '工作区', value: workspace });
   return chips;
