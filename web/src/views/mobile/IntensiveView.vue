@@ -147,6 +147,23 @@ const {
   },
 });
 
+const INTENSIVE_RATE_STORAGE_KEY = 'inkprep_intensive_rate_v1';
+
+function loadSavedIntensiveRate(): number {
+  if (typeof window === 'undefined') return 1;
+  try {
+    const raw = Number(window.localStorage.getItem(INTENSIVE_RATE_STORAGE_KEY));
+    return RATES.includes(raw as (typeof RATES)[number]) ? raw : 1;
+  } catch {
+    return 1;
+  }
+}
+
+const initialIntensiveRate = loadSavedIntensiveRate();
+if (initialIntensiveRate !== playbackRate.value) {
+  playbackRate.value = initialIntensiveRate;
+}
+
 const displayMs = computed(() => {
   const track = activeTrack.value;
   if (!track) return 0;
@@ -319,7 +336,15 @@ function togglePlay() {
 
 function cycleRate() {
   const index = RATES.indexOf(playbackRate.value as (typeof RATES)[number]);
-  playbackRate.value = RATES[(index + 1) % RATES.length];
+  const next = RATES[(index + 1) % RATES.length];
+  playbackRate.value = next;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(INTENSIVE_RATE_STORAGE_KEY, String(next));
+    } catch {
+      // Ignore storage errors.
+    }
+  }
 }
 
 function toggleLoop() {

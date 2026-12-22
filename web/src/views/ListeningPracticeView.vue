@@ -1100,6 +1100,11 @@ async function ensurePreviewTrack(paperId: string) {
     void saveCurrentProgress();
   },
 });
+
+const initialListenRate = loadSavedListenRate();
+if (initialListenRate !== playbackRate.value) {
+  playbackRate.value = initialListenRate;
+}
 const previewPlaying = computed(() => isPlayingMain.value && isPreview.value);
 const previewDurationMs = computed(() => {
   const win = previewWindow.value;
@@ -2473,7 +2478,30 @@ function takeBackAudioControl(): void {
   statusToast.value = '已取回播放器控制。';
 }
 
+const LISTEN_RATE_STORAGE_KEY = 'inkprep_listen_rate_v1';
+const VALID_LISTEN_RATES = new Set([0.85, 1, 1.15]);
+
+function loadSavedListenRate(): number {
+  if (typeof window === 'undefined') return 1;
+  try {
+    const raw = Number(window.localStorage.getItem(LISTEN_RATE_STORAGE_KEY));
+    return VALID_LISTEN_RATES.has(raw) ? raw : 1;
+  } catch {
+    return 1;
+  }
+}
+
+function saveListenRate(rate: number): void {
+  if (typeof window === 'undefined' || !VALID_LISTEN_RATES.has(rate)) return;
+  try {
+    window.localStorage.setItem(LISTEN_RATE_STORAGE_KEY, String(rate));
+  } catch {
+    // Ignore storage quota / private mode failures.
+  }
+}
+
 function handleUserRateChange(): void {
+  saveListenRate(playbackRate.value);
   releaseAiAudioControl({ restoreRate: false });
 }
 
@@ -2798,16 +2826,19 @@ async function lookupOptionWord(payload: {
       </template>
       <div class="listen-sheet">
         <div class="listen-controls" data-no-ink>
-          <select
-            v-model.number="playbackRate"
-            class="listen-rate"
-            aria-label="播放速度"
-            @change="handleUserRateChange"
-          >
-            <option :value="0.85">0.85x</option>
-            <option :value="1">1.0x</option>
-            <option :value="1.15">1.15x</option>
-          </select>
+          <label class="listen-rate-wrap">
+            <span>倍速</span>
+            <select
+              v-model.number="playbackRate"
+              class="listen-rate"
+              aria-label="播放速度"
+              @change="handleUserRateChange"
+            >
+              <option :value="0.85">0.85x</option>
+              <option :value="1">1.0x</option>
+              <option :value="1.15">1.15x</option>
+            </select>
+          </label>
           <span v-if="currentQuestion.seenRelatedEvidence" class="listen-related">已看过共享证据</span>
           <span v-if="snippetReplayCount > 0" class="listen-chip-note">
             本篇已回听 {{ snippetReplayCount }} 次
@@ -3409,14 +3440,30 @@ async function lookupOptionWord(payload: {
   transition: width 0.075s linear;
 }
 
-.listen-page .listen-rate {
-  min-height: 24px;
-  padding: 0 0.22rem;
-  border: 1px solid var(--paper-edge);
-  border-radius: 3px;
+.listen-rate-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 30px;
+  padding-left: 0.45rem;
+  border: 1px solid var(--paper-rule);
+  border-radius: 6px;
   background: var(--paper-surface);
+  color: var(--paper-muted);
+  font-size: 0.72rem;
+  box-sizing: border-box;
+}
+
+.listen-page .listen-rate {
+  height: 100%;
+  min-height: 0;
+  padding: 0 0.35rem 0 0.1rem;
+  border: 0;
+  border-radius: 0 6px 6px 0;
+  background: transparent;
   color: var(--paper-ink);
-  font-size: 0.66rem;
+  font-size: 0.74rem;
+  font-weight: 600;
 }
 
 .listen-status {
@@ -3630,10 +3677,28 @@ async function lookupOptionWord(payload: {
 }
 
 .listen-page .listen-group-check {
-  min-height: 42px;
-  padding: 0.1rem 0.5rem;
-  font-size: 0.7rem;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 0.75rem;
+  border-color: var(--brand);
+  border-radius: var(--ctl-radius, 8px);
+  background: var(--brand);
+  color: var(--brand-fg);
+  font-size: 0.76rem;
   font-weight: 600;
+}
+
+.listen-page .listen-group-check:hover:not(:disabled) {
+  border-color: var(--brand-hover);
+  background: var(--brand-hover);
+  color: var(--brand-fg);
+}
+
+.listen-page .listen-group-check:disabled {
+  border-color: var(--paper-rule);
+  background: var(--paper-subtle);
+  color: var(--paper-muted);
+  opacity: 0.8;
 }
 
 .listen-page .listen-btn-snippet,
@@ -3738,6 +3803,7 @@ async function lookupOptionWord(payload: {
   min-width: 24px;
   min-height: 24px;
   padding: 0 0.14rem;
+  border-radius: 6px;
   font-size: 0.78rem;
   line-height: 1;
 }
@@ -3775,10 +3841,11 @@ async function lookupOptionWord(payload: {
   min-width: 0;
   min-height: 0;
   width: 100%;
-  padding: 0.02rem 0.1rem;
+  padding: 0.1rem 0.22rem;
+  border-radius: 6px;
   font-size: clamp(0.82rem, 1.8vh, 1rem);
   line-height: 1.32;
-  gap: 0.18rem;
+  gap: 0.3rem;
 }
 
 .listen-page :deep(.paper-option[aria-pressed='true']) {
@@ -3786,18 +3853,20 @@ async function lookupOptionWord(payload: {
 }
 
 .listen-page :deep(.paper-option-key) {
-  min-width: 0.88em;
-  font-size: 0.75em;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5em;
+  height: 1.5em;
+  min-width: 1.5em;
+  border-radius: 999px;
+  font-size: 0.78em;
+  line-height: 1;
   font-family: Georgia, 'Iowan Old Style', 'Times New Roman', 'Songti SC', serif;
-}
-
-.listen-page :deep(.paper-option-key::after) {
-  content: ')';
 }
 
 .listen-page :deep(.paper-option[aria-pressed='true'] .paper-option-key) {
   border: 1px solid var(--select-bd);
-  border-radius: 999px;
   color: var(--select-fg);
   font-weight: 700;
 }

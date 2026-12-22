@@ -710,7 +710,7 @@ html[data-paper-dark="true"] {
     padding: 0 0.35rem;
     border: 1px solid transparent;
     border-bottom-color: var(--paper-rule);
-    border-radius: 2px;
+    border-radius: 6px;
     background: transparent;
     color: var(--paper-ink);
     font-family: Georgia, "Iowan Old Style", "Times New Roman", "Songti SC", serif;

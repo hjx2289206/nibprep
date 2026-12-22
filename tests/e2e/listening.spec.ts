@@ -694,7 +694,7 @@ test.describe('InkPrep 2025 Real Browser E2E (L01, L02, L07, L08, L10 & Async Sw
         .locator('.listen-qcell .paper-option-key')
         .first()
         .evaluate((el) => getComputedStyle(el, '::after').content);
-      expect(optionKeySuffix).toContain(')');
+      expect(optionKeySuffix).not.toContain(')');
       await expect(page.locator('[data-unsure-item]')).toHaveCount(7);
       for (let n = 0; n < 7; n++) {
         await expect(page.locator('.listen-qcell').nth(n).locator('[data-unsure-item]')).toHaveCount(1);

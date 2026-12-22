@@ -700,6 +700,11 @@ test('pen width presets: pen and highlighter remember separate widths, undo/redo
 
   await page.reload();
   await expect(page.getByText(/第 1\/1 页 · 已存 3 笔（已保存到本机）/)).toBeVisible();
+  // Saved pen and highlighter width presets persist across reload.
+  await expect(page.getByLabel('笔粗')).toHaveValue('thick');
+  await page.getByRole('button', { name: '荧光笔', exact: true }).click();
+  await expect(page.getByLabel('笔粗')).toHaveValue('thick');
+  await page.getByRole('button', { name: '钢笔', exact: true }).click();
   await expect.poll(async () => (await readLocalInkStrokes(page)).length).toBe(3);
   rows = await readLocalInkStrokes(page);
   expect(penWidths(rows)).toEqual([3, 10]);
@@ -875,10 +880,17 @@ test('touch scroll, two-finger pinch zoom keeps ink aligned with DOM, and stylus
   const LINE_SPACING = 36;
   const PAD_LEFT = 28;
   const PAD_TOP = 24;
+  const baseCanvasWidth = canvasRect.width / liveZoom;
+  const canonicalExtent = 770 - PAD_LEFT - 10;
+  const availableExtent = baseCanvasWidth - PAD_LEFT - 10;
+  const fitScaleX =
+    availableExtent > 24 && availableExtent < canonicalExtent
+      ? Math.max(0.35, availableExtent / canonicalExtent)
+      : 1;
   const expectedX =
-    ((strokeStart[0] - canvasRect.left) / liveZoom - PAD_LEFT) / LINE_SPACING * 100;
+    (((strokeStart[0] - canvasRect.left) / liveZoom - PAD_LEFT) / fitScaleX / LINE_SPACING) * 100;
   const expectedY =
-    ((strokeStart[1] - canvasRect.top) / liveZoom - PAD_TOP) / LINE_SPACING * 100;
+    (((strokeStart[1] - canvasRect.top) / liveZoom - PAD_TOP) / LINE_SPACING) * 100;
   expect(Math.abs(saved[0].points[0][0] - expectedX)).toBeLessThan(4);
   expect(Math.abs(saved[0].points[0][1] - expectedY)).toBeLessThan(4);
 });

@@ -1257,6 +1257,8 @@ function onTextBlur(id: string, event: Event) {
 }
 
 .exam-booklet :deep(.paper-page__toolbar) {
+  --tb-h: 24px;
+  --tb-r: 4px;
   gap: 2px;
   padding: 2px 3px;
   border-radius: 6px;
@@ -1264,36 +1266,21 @@ function onTextBlur(id: string, event: Event) {
   line-height: 1;
 }
 
-.exam-booklet :deep(.paper-page__toolbar button) {
-  min-width: 24px;
-  min-height: 24px;
+.exam-booklet :deep(.paper-page__btn),
+.exam-booklet :deep(.paper-page__seg) {
   padding: 0 4px;
   font-size: 10px;
-  border-radius: 4px;
 }
 
 .exam-booklet :deep(.paper-page__group) {
   gap: 1px;
   padding: 1px;
-  border-radius: 5px;
-}
-
-.exam-booklet :deep(.paper-page__icon-btn) {
-  width: 24px;
-  padding: 0;
-}
-
-.exam-booklet :deep(.paper-page__toggle) {
-  padding: 0 4px;
 }
 
 .exam-booklet :deep(.paper-page__select) {
-  min-height: 24px;
-  height: 24px;
   max-width: 6.5rem;
   padding: 0 2px;
   font-size: 10px;
-  border-radius: 4px;
 }
 
 .exam-booklet :deep(.paper-page__sheet) {

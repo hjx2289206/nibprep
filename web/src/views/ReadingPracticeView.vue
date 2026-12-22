@@ -2508,30 +2508,20 @@ watch(
 }
 
 .reading-paper-wrap :deep(.paper-page__toolbar) {
-  gap: 0.2rem;
-  padding: 0.18rem 0.28rem;
-  border-radius: 0.65rem;
+  --tb-h: 30px;
+  --tb-r: 6px;
+  gap: 0.22rem;
+  padding: 0.2rem 0.28rem;
+  border-radius: 9px;
   font-size: 11px;
 }
 
-.reading-paper-wrap :deep(.paper-page__toolbar button) {
-  min-width: 30px;
-  min-height: 30px;
-}
-
-.reading-paper-wrap :deep(.paper-page__group) {
-  padding: 0.08rem;
-  border-radius: 0.5rem;
-}
-
 .reading-paper-wrap :deep(.paper-page__btn),
-.reading-paper-wrap :deep(.paper-page__seg),
-.reading-paper-wrap :deep(.paper-page__icon-btn) {
+.reading-paper-wrap :deep(.paper-page__seg) {
   padding: 0 0.35rem;
 }
 
 .reading-paper-wrap :deep(.paper-page__select) {
-  min-height: 30px;
   padding: 0 0.35rem;
   font-size: 11px;
 }

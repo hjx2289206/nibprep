@@ -202,7 +202,7 @@ function choose(key: string) {
         :disabled="checking || Boolean(result)"
         @click="choose(option.key)"
       >
-        <span class="mistake-option__key" aria-hidden="true">{{ option.key }})</span>
+        <span class="mistake-option__key" aria-hidden="true">{{ option.key }}</span>
         <span class="mistake-option__text">{{ option.text }}</span>
       </button>
     </div>
@@ -461,6 +461,8 @@ function choose(key: string) {
 
 .mistake-option__key {
   flex: 0 0 auto;
+  min-width: 1.25em;
+  text-align: center;
   color: var(--paper-muted);
   font-weight: 700;
 }

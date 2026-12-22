@@ -106,9 +106,31 @@ const fixtures = ref<Day3FixturesRes | null>(null);
 const officialSubjectiveItems = ref<OfficialSubjectiveItem[]>([]);
 const selectedMode = ref('');
 const loaded = ref(false);
-const inputMode = ref<'handwriting' | 'keyboard'>(
-  typeof window !== 'undefined' && window.innerWidth <= 640 ? 'keyboard' : 'handwriting',
-);
+const WRITING_INPUT_MODE_STORAGE_KEY = 'inkprep_writing_input_mode_v1';
+
+function loadSavedWritingInputMode(): 'handwriting' | 'keyboard' {
+  if (typeof window !== 'undefined') {
+    try {
+      const saved = window.localStorage.getItem(WRITING_INPUT_MODE_STORAGE_KEY);
+      if (saved === 'handwriting' || saved === 'keyboard') return saved;
+    } catch {
+      // Ignore storage errors.
+    }
+    if (window.innerWidth <= 640) return 'keyboard';
+  }
+  return 'handwriting';
+}
+
+const inputMode = ref<'handwriting' | 'keyboard'>(loadSavedWritingInputMode());
+
+watch(inputMode, (next) => {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(WRITING_INPUT_MODE_STORAGE_KEY, next);
+  } catch {
+    // Ignore storage errors.
+  }
+});
 const { isFocused: writingFocused, toggleFocus: toggleWritingFocus, exitFocus: exitWritingFocus } =
   usePracticeFocusMode();
 usePracticeShortcuts({
@@ -1675,31 +1697,26 @@ async function submitSecondDraft() {
   }
 
   .writing-paper :deep(.paper-page__toolbar) {
-    gap: 0.18rem;
+    --tb-h: 28px;
+    --tb-r: 6px;
+    gap: 0.2rem;
     padding: 0.18rem 0.25rem;
     font-size: 11px;
   }
 
-  .writing-paper :deep(.paper-page__toolbar button) {
-    min-width: 28px;
-    min-height: 28px;
-  }
-
   .writing-paper :deep(.paper-page__btn),
-  .writing-paper :deep(.paper-page__seg),
-  .writing-paper :deep(.paper-page__icon-btn) {
+  .writing-paper :deep(.paper-page__seg) {
     padding: 0 0.34rem;
   }
 
   .writing-paper :deep(.paper-page__select) {
-    min-height: 28px;
     max-width: 6.4rem;
     padding: 0 0.3rem;
     font-size: 11px;
   }
 
   .writing-paper :deep(.paper-page__select--width) {
-    max-width: 3.4rem;
+    max-width: 3.1rem;
   }
 
   .writing-confirm {

@@ -66,6 +66,11 @@ import {
   type InkInputMode,
   type InkPointerKind,
 } from '../composables/usePaperInkInput';
+import {
+  usePaperToolPrefs,
+  type PaperDrawingTool,
+  type PaperWidthPreset,
+} from '../composables/usePaperToolPrefs';
 import { usePaperInkRenderer } from '../composables/usePaperInkRenderer';
 import { PAPER_INPUT_ARBITER_KEY, type PaperTapPoint } from '../composables/usePaperInputArbiter';
 import { usePaperGestures } from '../composables/usePaperGestures';
@@ -132,9 +137,9 @@ const CONTROL_SELECTOR = [
   '[data-no-ink]',
 ].join(',');
 
-type DrawingTool = 'pen' | 'red_pen' | 'highlighter' | 'eraser';
+type DrawingTool = PaperDrawingTool;
 type StrokeTool = 'pen' | 'highlighter' | 'eraser';
-type WidthPreset = 'thin' | 'medium' | 'thick';
+type WidthPreset = PaperWidthPreset;
 
 const WIDTH_PRESETS: Record<'pen' | 'highlighter', Record<WidthPreset, number>> = {
   pen: { thin: 3, medium: 6, thick: 10 },
@@ -150,14 +155,10 @@ const motionLayerRef = ref<HTMLElement | null>(null);
 const canvasRef = ref<HTMLCanvasElement | null>(null);
 const motion = ref<'none' | 'forward' | 'backward' | 'article'>('none');
 
-const mode = ref<'browse' | 'write'>('write');
+const { mode, inputMode, tool, penWidthPreset, highlighterWidthPreset } = usePaperToolPrefs();
 const effectiveMode = computed(() => (props.readonly ? 'browse' : mode.value));
-const inputMode = ref<InkInputMode>('auto');
-const tool = ref<DrawingTool>('pen');
 const collapsed = ref(!props.writing && typeof window !== 'undefined' && window.innerWidth <= 640);
 const drawing = ref(false);
-const penWidthPreset = ref<WidthPreset>('medium');
-const highlighterWidthPreset = ref<WidthPreset>('medium');
 const widthPreset = computed<WidthPreset>({
   get: () => (tool.value === 'highlighter' ? highlighterWidthPreset.value : penWidthPreset.value),
   set: (value) => {
@@ -2078,7 +2079,7 @@ onBeforeUnmount(() => {
             :disabled="readonly || displayedStrokes.length === 0"
             @click="undo"
           >
-            <Undo2 class="h-4 w-4" aria-hidden="true" />
+            <Undo2 class="h-3.5 w-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -2088,7 +2089,7 @@ onBeforeUnmount(() => {
             :disabled="readonly || redoForCurrent.length === 0"
             @click="redo"
           >
-            <Redo2 class="h-4 w-4" aria-hidden="true" />
+            <Redo2 class="h-3.5 w-3.5" aria-hidden="true" />
           </button>
           <button
             type="button"
