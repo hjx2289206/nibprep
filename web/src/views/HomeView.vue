@@ -12,6 +12,7 @@ import { apiRequest } from '../api/client';
 import { fetchLearningState } from '../composables/useLearningTracker';
 import { useOfficialCatalog, studyTitle } from '../api/useOfficialCatalog';
 import { formatLearningTime, learningEventRoute, resumeLabel } from '../learningEvents';
+import PaperThumbnailCard, { type PaperThumbnailPartStatus } from '../components/PaperThumbnailCard.vue';
 
 type ShelfMode = 'papers' | 'sections';
 
@@ -53,6 +54,7 @@ const { papers } = useOfficialCatalog();
 const learningState = ref<LearningStateResponse | null>(null);
 const paperProgressMap = ref<Map<string, PaperProgressSummary>>(new Map());
 const shelfMode = ref<ShelfMode>('papers');
+const selectedYear = ref<string>('all');
 const selectedPaperId = ref('');
 const search = new URLSearchParams(location.search);
 const showDemo = import.meta.env.DEV && ['demo', 'debug', 'reserved'].some((key) => search.has(key));
@@ -126,9 +128,21 @@ function paperExamReady(paper: CatalogPaper) {
   return Boolean(paper.personalExamReady);
 }
 
+function paperYear(paper: CatalogPaper): string {
+  const labelMatch = /^(\d{4})\s*年/.exec(paper.label);
+  if (labelMatch) return labelMatch[1];
+  const idMatch = /(\d{4})/.exec(paper.paperId);
+  return idMatch ? idMatch[1] : '2025';
+}
+
 function paperHeading(label: string): string {
   const match = /^(\d{4})\s*年\s*(\d+)\s*月/.exec(label);
-  return match ? `${match[1]} 年 ${match[2]} 月` : '2025 年四级真题';
+  return match ? `${match[1]} 年 ${match[2]} 月` : '英语四级真题';
+}
+
+function paperPeriodLabel(label: string): string {
+  const match = /^(\d{4})\s*年\s*(\d+)\s*月/.exec(label);
+  return match ? `${match[1]} · ${match[2]} 月` : label;
 }
 
 function paperShortName(label: string): string {
@@ -136,9 +150,44 @@ function paperShortName(label: string): string {
   return match ? `第 ${match[1]} 套` : label;
 }
 
+function paperPartStatuses(paper: CatalogPaper): PaperThumbnailPartStatus[] {
+  const listeningReady =
+    Boolean(paper.listeningSections?.some((s) => s.practiceReady || s.publishable)) ||
+    Boolean(paper.listeningSegments?.some((s) => s.practiceReady || s.publishable));
+  const readingReady =
+    Boolean(paper.wordBank) ||
+    Boolean(paper.readingMaterials?.some((m) => m.publishable));
+  return [
+    { key: 'writing', label: '写', ready: true },
+    { key: 'listening', label: '听', ready: listeningReady },
+    { key: 'reading', label: '阅', ready: readingReady },
+    { key: 'translation', label: '译', ready: true },
+  ];
+}
+
+const availableYears = computed(() => {
+  const set = new Set<string>();
+  for (const paper of paperList.value) {
+    set.add(paperYear(paper));
+  }
+  return [...set].sort((a, b) => Number(b) - Number(a));
+});
+
+const shelfHeading = computed(() => {
+  if (availableYears.value.length === 1) {
+    return `${availableYears.value[0]} 年英语四级真题`;
+  }
+  return '英语四级真题';
+});
+
+const visiblePapers = computed(() => {
+  if (selectedYear.value === 'all') return paperList.value;
+  return paperList.value.filter((paper) => paperYear(paper) === selectedYear.value);
+});
+
 const groupedPapers = computed(() => {
   const groups = new Map<string, CatalogPaper[]>();
-  for (const paper of paperList.value) {
+  for (const paper of visiblePapers.value) {
     const heading = paperHeading(paper.label);
     const list = groups.get(heading) ?? [];
     list.push(paper);
@@ -387,7 +436,7 @@ function openDemo(path: string) {
 
     <template v-else>
       <header class="home-shelf-head">
-        <h1 class="page-title">2025 年英语四级真题</h1>
+        <h1 class="page-title">{{ shelfHeading }}</h1>
         <div class="home-shelf-seg" role="group" aria-label="书架视图">
           <button
             type="button"
@@ -413,49 +462,50 @@ function openDemo(path: string) {
       </header>
 
       <template v-if="shelfMode === 'papers'">
-        <p v-if="!paperList.length" class="page-note" data-shelf-empty>正在加载 2025 四级试卷…</p>
+        <div v-if="availableYears.length > 1" class="home-year-filters" role="group" aria-label="按年份筛选">
+          <button
+            type="button"
+            class="home-year-chip"
+            :aria-pressed="selectedYear === 'all'"
+            @click="selectedYear = 'all'"
+          >
+            全部年份（{{ paperList.length }}）
+          </button>
+          <button
+            v-for="year in availableYears"
+            :key="year"
+            type="button"
+            class="home-year-chip"
+            :aria-pressed="selectedYear === year"
+            @click="selectedYear = year"
+          >
+            {{ year }} 年
+          </button>
+        </div>
+
+        <p v-if="!paperList.length" class="page-note" data-shelf-empty>正在加载四级真题试卷…</p>
         <section
           v-for="group in groupedPapers"
           :key="group.heading"
           class="home-shelf-group"
           :aria-label="group.heading"
         >
-          <h2 class="home-shelf-month">{{ group.heading }}</h2>
-          <div class="home-bookshelf">
-            <button
+          <div class="home-shelf-month-row">
+            <h2 class="home-shelf-month">{{ group.heading }}</h2>
+            <span class="home-shelf-month-count">{{ group.papers.length }} 套</span>
+          </div>
+          <div class="home-bookshelf home-bookshelf--thumbs">
+            <PaperThumbnailCard
               v-for="paper in group.papers"
               :key="paper.paperId"
-              type="button"
-              class="home-book-card"
-              :class="{ 'is-partial': !paperExamReady(paper) }"
-              :data-paper-card="paper.paperId"
-              @click="openPaper(paper.paperId)"
-            >
-              <span class="home-book-name">{{ paperShortName(paper.label) }}</span>
-              <span class="home-book-meta">
-                {{ paperExamReady(paper) ? '可模考' : '单项练' }}
-                <template v-if="progressForPaper(paper.paperId)?.answeredItems">
-                  · 已做 {{ progressForPaper(paper.paperId)!.answeredItems }}/{{ progressForPaper(paper.paperId)!.totalItems }}
-                </template>
-                <template v-if="progressForPaper(paper.paperId)?.mistakeCount">
-                  · 错题 {{ progressForPaper(paper.paperId)!.mistakeCount }}
-                </template>
-              </span>
-              <div
-                v-if="progressForPaper(paper.paperId) && progressForPaper(paper.paperId)!.totalItems > 0"
-                class="home-book-bar"
-                role="progressbar"
-                :aria-valuenow="progressForPaper(paper.paperId)!.completionPct"
-                aria-valuemin="0"
-                aria-valuemax="100"
-              >
-                <span
-                  class="home-book-bar-fill"
-                  :style="{ width: `${progressForPaper(paper.paperId)!.completionPct}%` }"
-                ></span>
-              </div>
-              <span class="home-book-arrow" aria-hidden="true">→</span>
-            </button>
+              :paper-id="paper.paperId"
+              :title="paperShortName(paper.label)"
+              :period-label="paperPeriodLabel(paper.label)"
+              :exam-ready="paperExamReady(paper)"
+              :parts="paperPartStatuses(paper)"
+              :progress="progressForPaper(paper.paperId)"
+              @open="openPaper"
+            />
           </div>
         </section>
       </template>
@@ -572,22 +622,62 @@ function openDemo(path: string) {
   font-weight: 700;
   box-shadow: 0 1px 2px rgba(45, 35, 20, 0.12);
 }
+.home-year-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+.home-year-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 34px;
+  min-height: 34px;
+  padding: 0 0.75rem;
+  border: 1px solid var(--paper-rule);
+  border-radius: 999px;
+  background: var(--paper-surface);
+  color: var(--paper-ink-soft);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1;
+}
+.home-year-chip[aria-pressed='true'] {
+  border-color: var(--brand);
+  background: var(--brand);
+  color: var(--brand-fg);
+}
 .home-shelf-group {
   display: flex;
   flex-direction: column;
+  gap: 0.55rem;
+}
+.home-shelf-month-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
   gap: 0.5rem;
 }
 .home-shelf-month {
   margin: 0;
-  font-size: 0.82rem;
-  font-weight: 600;
+  font-size: 0.84rem;
+  font-weight: 700;
   letter-spacing: 0.04em;
+  color: var(--paper-ink-soft);
+}
+.home-shelf-month-count {
+  font-size: 0.74rem;
   color: var(--paper-muted);
+  font-variant-numeric: tabular-nums;
 }
 .home-bookshelf {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
   gap: 0.65rem;
+}
+.home-bookshelf--thumbs {
+  grid-template-columns: repeat(auto-fill, minmax(176px, 1fr));
+  gap: 0.9rem;
 }
 .home-book-card {
   display: flex;
@@ -705,6 +795,10 @@ function openDemo(path: string) {
   }
   .home-bookshelf {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .home-bookshelf--thumbs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.65rem;
   }
 }
 </style>

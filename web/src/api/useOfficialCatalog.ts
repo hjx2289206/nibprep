@@ -67,7 +67,7 @@ export function studyTitle(title: string) {
 }
 
 export function paperOption(label: string, title: string) {
-  const subject = studyTitle(title).replace(/^2025年\d+月(?:大学英语)?四级第[一二三123]套[ ·-]*/, '');
+  const subject = studyTitle(title).replace(/^\d{4}年\d+月(?:大学英语)?四级第[一二三123]套[ ·-]*/, '');
   return subject ? subject + ' · ' + label : label;
 }
 
