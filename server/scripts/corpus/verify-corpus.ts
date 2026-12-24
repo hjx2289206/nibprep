@@ -43,8 +43,7 @@ interface CheckResult {
 function verifyIndependentListening(
   paper: any,
   sourceDir: string,
-  layoutRows: ReturnType<typeof groupLayoutRows>,
-  sourceNorm: string,
+  sourceNorm: string | null,
   res: CheckResult,
 ) {
   const listening = paper.listening;
@@ -134,7 +133,7 @@ function verifyIndependentListening(
     if (keys !== 'ABCD') throw new Error(`${it.itemId}: option keys ${keys}`);
     for (const o of p.options) {
       if (!o.text || o.text.length < 2) throw new Error(`${it.itemId}: empty option ${o.key}`);
-      if (!sourceNorm.includes(normalize(o.text))) throw new Error(`${it.itemId}: option ${o.key} not verbatim in PDF`);
+      if (sourceNorm !== null && !sourceNorm.includes(normalize(o.text))) throw new Error(`${it.itemId}: option ${o.key} not verbatim in PDF`);
     }
     if (!p.answerKey || !p.options.some((o: any) => o.key === p.answerKey)) throw new Error(`${it.itemId}: bad answerKey`);
     if (!Array.isArray(p.evidenceCueIds) || p.evidenceCueIds.length === 0) throw new Error(`${it.itemId}: evidenceCueIds missing`);
@@ -153,7 +152,11 @@ function verifyIndependentListening(
     parsedListening.set(no, p);
   }
   for (let no = 1; no <= 25; no++) if (!parsedListening.has(no)) throw new Error(`listening item ${no} missing`);
-  res.checks.push('independent listening: audio hash/duration, 8 segments, 25 questions/evidence cues, verbatim options');
+  res.checks.push(
+    sourceNorm !== null
+      ? 'independent listening: audio hash/duration, 8 segments, 25 questions/evidence cues, verbatim options'
+      : 'independent listening (scanned VLM): audio hash/duration, 8 segments, 25 questions/evidence cues, structural checks',
+  );
 }
 
 function verifySharedListening(paper: any, sourceDir: string, res: CheckResult) {
@@ -178,22 +181,27 @@ function verifySharedListening(paper: any, sourceDir: string, res: CheckResult) 
   if (!audioSource || audioSource.type !== 'listening_audio_unavailable') {
     throw new Error('shared set missing upstream audio-unavailable provenance');
   }
-  const layoutText = normalize(
-    (JSON.parse(fs.readFileSync(path.join(sourceDir, 'paper-layout.json'), 'utf8')) as LayoutPage[])
-      .map((p) => p.lines.map((l) => l.text).join(' '))
-      .join(' '),
-  );
-  if (!layoutText.includes('第三套') || !layoutText.includes('听力')) {
-    throw new Error('paper PDF does not contain the third-set no-listening statement');
+  if (fs.existsSync(path.join(sourceDir, 'paper-layout.json'))) {
+    const layoutText = normalize(
+      (JSON.parse(fs.readFileSync(path.join(sourceDir, 'paper-layout.json'), 'utf8')) as LayoutPage[])
+        .map((p) => p.lines.map((l) => l.text).join(' '))
+        .join(' '),
+    );
+    if (layoutText && (!layoutText.includes('第三套') || !layoutText.includes('听力'))) {
+      throw new Error('paper PDF does not contain the third-set no-listening statement');
+    }
+  } else if (!fs.existsSync(path.join(sourceDir, 'parsed-paper.json'))) {
+    throw new Error('shared set missing paper-layout.json and parsed-paper.json');
   }
   res.checks.push('shared listening: no invented transcript/options/keys, pending verify_shared_or_missing');
 }
 
-function checkTextInSource(sourceNorm: string, label: string, text: string, errors: string[]) {
-  if (!text || !sourceNorm.includes(normalize(text))) errors.push(`${label}: text not verbatim in PDF layout`);
+function checkTextInSource(sourceNorm: string | null, label: string, text: string, errors: string[]) {
+  if (!text || !text.trim()) errors.push(`${label}: empty text`);
+  else if (sourceNorm !== null && !sourceNorm.includes(normalize(text))) errors.push(`${label}: text not verbatim in PDF layout`);
 }
 
-function verifyStaticReading(paper: any, sourceNorm: string, res: CheckResult) {
+function verifyStaticReading(paper: any, sourceNorm: string | null, res: CheckResult) {
   // Writing
   const w = paper.writing;
   if (!w.item || w.item.itemId !== `${paper.paperId}-0W`) throw new Error('writing item missing');
@@ -242,7 +250,7 @@ function verifyStaticReading(paper: any, sourceNorm: string, res: CheckResult) {
   if (pm.paragraphs.length < 10) throw new Error('paragraph match paragraphs < 10');
   const labels = pm.paragraphs.map((p: any) => p.label);
   labels.forEach((label: string, i: number) => {
-    if (label !== 'ABCDEFGHIJKLMNOP'[i]) throw new Error(`paragraph label order wrong at ${i}: ${label}`);
+    if (label !== 'ABCDEFGHIJKLMNOPQRST'[i]) throw new Error(`paragraph label order wrong at ${i}: ${label}`);
   });
   for (const para of pm.paragraphs) {
     if (!para.sentences.length) throw new Error(`paragraph ${para.id} empty`);
@@ -347,27 +355,36 @@ export function verifyPaper(paperId: PaperId, root = path.resolve('data/sources'
     }
     verifySources(paper, sourceDir, res);
 
-    const pages = loadPaperLayout(paperId, root);
-    const layoutRows = groupLayoutRows(pages);
-    const sourceNorm = normalize(
-      layoutRows
-        .map((r) => r.text)
-        .join(' ')
-        .replace(/_{2,}\s*(\d{1,2})\s*_{2,}/g, '___$1___'),
-    );
+    const layoutPath = path.join(sourceDir, 'paper-layout.json');
+    let sourceNorm: string | null = null;
+    if (fs.existsSync(layoutPath)) {
+      const pages = loadPaperLayout(paperId, root);
+      const layoutRows = groupLayoutRows(pages);
+      const norm = normalize(
+        layoutRows
+          .map((r) => r.text)
+          .join(' ')
+          .replace(/_{2,}\s*(\d{1,2})\s*_{2,}/g, '___$1___'),
+      );
+      if (norm.length > 500) sourceNorm = norm;
+    }
+    if (sourceNorm === null && !fs.existsSync(path.join(sourceDir, 'parsed-paper.json'))) {
+      throw new Error('missing usable paper-layout.json or parsed-paper.json');
+    }
     const expectedKeys = paper.listening.status === 'independent_track' ? 55 : 30;
     if (Object.keys(paper.answerKeys).length !== expectedKeys) throw new Error(`answer key count ${Object.keys(paper.answerKeys).length} != ${expectedKeys}`);
     for (const [no, key] of Object.entries(paper.answerKeys)) {
       const n = Number(no);
       if (n >= 1 && n <= 25 && !/^[A-D]$/.test(key as string)) throw new Error(`listening key ${no} invalid`);
-      if (n >= 26 && n <= 45 && !/^[A-O]$/.test(key as string)) throw new Error(`reading key ${no} invalid`);
+    if (n >= 26 && n <= 35 && !/^[A-O]$/.test(key as string)) throw new Error(`reading key ${no} invalid`);
+    if (n >= 36 && n <= 45 && !/^[A-T]$/.test(key as string)) throw new Error(`reading key ${no} invalid`);
       if (n >= 46 && n <= 55 && !/^[A-D]$/.test(key as string)) throw new Error(`reading key ${no} invalid`);
     }
     res.checks.push(`answer keys: ${expectedKeys} present and well-formed`);
 
     verifyStaticReading(paper, sourceNorm, res);
     if (paper.listening.status === 'independent_track') {
-      verifyIndependentListening(paper, sourceDir, layoutRows, sourceNorm, res);
+      verifyIndependentListening(paper, sourceDir, sourceNorm, res);
     } else {
       verifySharedListening(paper, sourceDir, res);
     }

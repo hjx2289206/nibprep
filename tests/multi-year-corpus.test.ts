@@ -97,4 +97,25 @@ describe('multi-year CET-4 corpus import & promotion', () => {
     expect(await loadOfficialReadingMaterial(db, fullAudioId, undefined, `${fullAudioId}-C1`)).not.toBeNull();
     expect(await loadOfficialListeningSegments(db, fullAudioId, { allowAutoAlignedPractice: true })).toHaveLength(8);
   });
+
+  it('imports and promotes a scanned-PDF VLM CET-4 paper (CET4-2023-12-1)', async () => {
+    const scannedId = 'CET4-2023-12-1';
+    const report = await importCorpusIntoDb(db, { paperIds: [scannedId] });
+    expect(report.papers).toHaveLength(1);
+    expect(report.papers[0].modes.draftItemsUpdated).toBe(57);
+    expect(report.papers[0].modes.segmentsUpserted).toBe(8);
+
+    const promo = await promoteVerifiedPaper(db, scannedId);
+    expect(promo.verified).toBe(true);
+    expect(promo.errors).toEqual([]);
+    expect(promo.independentTrack).toBe(true);
+    expect(promo.examPublishable).toBe(false);
+    expect(promo.personalExamReady).toBe(true);
+
+    expect(await count(db, `SELECT COUNT(*) AS c FROM items WHERE paper_id = $1 AND transcription_state = 'reviewed' AND key_state = 'reviewed' AND evidence_state = 'reviewed'`, [scannedId])).toBe(57);
+    expect(await count(db, `SELECT COUNT(*) AS c FROM listening_segments WHERE paper_id = $1 AND timing_source = 'auto_aligned' AND review_state = 'draft'`, [scannedId])).toBe(8);
+    expect(await loadOfficialWordBank(db, scannedId)).toMatchObject({ publishable: true });
+    expect(await loadOfficialReadingMaterial(db, scannedId, undefined, `${scannedId}-C1`)).not.toBeNull();
+    expect(await loadOfficialListeningSegments(db, scannedId, { allowAutoAlignedPractice: true })).toHaveLength(8);
+  });
 });

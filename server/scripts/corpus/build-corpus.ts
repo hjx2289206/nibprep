@@ -460,6 +460,19 @@ function buildSources(paper: ParsedPaper, meta: CorpusBuildMeta, sourceDir: stri
       notes: 'No independent listening track; set has no listening section per original-paper.pdf. Shared listening with set 2; option shuffling intentionally not guessed.',
     });
   }
+  const parsedPath = path.join(sourceDir, 'parsed-paper.json');
+  if (fs.existsSync(parsedPath)) {
+    sources.push({
+      sourceId: 'SRC-PARSED-PAPER-VLM',
+      role: 'derived_parsed_paper',
+      type: 'vlm_parsed_paper_json',
+      localPath: `data/sources/${pid}/parsed-paper.json`,
+      sha256: sha256File(parsedPath),
+      bytes: fs.statSync(parsedPath).size,
+      verified: true,
+      verification: 'extracted from scanned original-paper.pdf & original-answers.pdf via deepseek-v4.1-flash (reasoning_effort=high) with macOS Vision cross-check; not human-reviewed',
+    });
+  }
   const layoutPath = path.join(sourceDir, 'paper-layout.json');
   if (fs.existsSync(layoutPath)) {
     sources.push({
@@ -492,57 +505,76 @@ function buildSources(paper: ParsedPaper, meta: CorpusBuildMeta, sourceDir: stri
 
 export function buildCorpusForPaper(meta: CorpusBuildMeta, root = path.resolve('data/sources')) {
   const sourceDir = path.join(root, meta.id);
-  const pages = loadPaperLayout(meta.id, root);
+  const parsedPath = path.join(sourceDir, 'parsed-paper.json');
+  const fromVlm = fs.existsSync(parsedPath);
   const extKeysPath = path.join(sourceDir, 'external-keys.json');
   const extKeys = fs.existsSync(extKeysPath)
     ? (JSON.parse(fs.readFileSync(extKeysPath, 'utf8')) as Record<number, string>)
     : undefined;
-  const paper = parsePaperLayout(meta.id, pages, extKeys);
-  if (meta.hasListening) {
+  const paper = fromVlm
+    ? (JSON.parse(fs.readFileSync(parsedPath, 'utf8')) as ParsedPaper)
+    : parsePaperLayout(meta.id, loadPaperLayout(meta.id, root), extKeys);
+  const effectiveHasListening = meta.hasListening && paper.hasIndependentListening;
+  const effectiveMeta: CorpusBuildMeta = { ...meta, hasListening: effectiveHasListening };
+  if (effectiveMeta.hasListening) {
     if (!paper.hasIndependentListening || paper.listening.length !== 25) {
       throw new Error(`${meta.id}: expected independent listening parse`);
     }
     const keys = Object.keys(paper.answerKeys).map(Number);
     for (let no = 1; no <= 55; no++) if (!keys.includes(no)) throw new Error(`${meta.id}: answer key ${no} missing`);
   } else {
-    if (paper.hasIndependentListening || paper.listening.length !== 0) {
-      throw new Error(`${meta.id}: third set must not fabricate listening questions`);
-    }
     const keys = Object.keys(paper.answerKeys).map(Number);
     for (let no = 26; no <= 55; no++) if (!keys.includes(no)) throw new Error(`${meta.id}: reading answer key ${no} missing`);
-    for (let no = 1; no <= 25; no++) {
-      if (keys.includes(no)) throw new Error(`${meta.id}: unexpected listening answer key ${no}`);
+    if (!paper.hasIndependentListening) {
+      for (let no = 1; no <= 25; no++) {
+        if (keys.includes(no)) throw new Error(`${meta.id}: unexpected listening answer key ${no}`);
+      }
     }
   }
 
   const writing = buildWriting(paper);
-  const listening = buildListening(paper, sourceDir, { hasAudio: meta.hasAudio, hasListening: meta.hasListening });
+  const listening = buildListening(paper, sourceDir, {
+    hasAudio: effectiveMeta.hasAudio && effectiveMeta.hasListening,
+    hasListening: effectiveMeta.hasListening,
+  });
   const reading = buildReading(paper);
   const translation = buildTranslation(paper);
-  const sources = buildSources(paper, meta, sourceDir);
+  const sources = buildSources(paper, { ...effectiveMeta, hasAudio: effectiveMeta.hasAudio && effectiveMeta.hasListening }, sourceDir);
 
   const review = {
     policy: 'auto_extracted_unreviewed',
     humanReviewRequired: true,
     publishable: false,
-    tier: meta.hasListening ? 'draft_independent_listening_auto_aligned' : 'draft_reading_only_listening_shared_unmapped',
+    tier: effectiveMeta.hasListening ? 'draft_independent_listening_auto_aligned' : 'draft_reading_only_listening_shared_unmapped',
     levels: {
       sourceFiles: { state: 'verified', detail: 'SHA-256 checksummed; upstream static bytes matched byte-for-byte for available files' },
-      textExtraction: { state: 'draft', detail: 'Verbatim from PDFKit layout extraction of original-paper.pdf; not human-proofread' },
+      textExtraction: {
+        state: 'draft',
+        detail: fromVlm
+          ? 'deepseek-v4.1-flash (reasoning_effort=high) + macOS Vision cross-check; not human-proofread'
+          : 'Verbatim from PDFKit layout extraction of original-paper.pdf; not human-proofread',
+      },
       answerKeys: {
         state: 'draft',
-        detail: extKeys
-          ? 'Parsed from original-answers.pdf bilingual OCR and cross-checked against printed options; not human-reviewed'
-          : meta.hasListening
-            ? 'Parsed from original-paper.pdf#p8 KEYS grid; matches printed key page, not human-reviewed'
-            : 'Parsed from original-paper.pdf#p6 KEYS grid (reading items 26-55 only); not human-reviewed',
+        detail: fromVlm
+          ? 'deepseek-v4.1-flash (reasoning_effort=high) extracted from original-answers.pdf + Vision explanation cross-check; not human-reviewed'
+          : extKeys
+            ? 'Parsed from original-answers.pdf bilingual OCR and cross-checked against printed options; not human-reviewed'
+            : effectiveMeta.hasListening
+              ? 'Parsed from original-paper.pdf#p8 KEYS grid; matches printed key page, not human-reviewed'
+              : 'Parsed from original-paper.pdf#p6 KEYS grid (reading items 26-55 only); not human-reviewed',
       },
-      listeningTranscript: meta.hasListening
-        ? { state: 'draft', detail: 'OCR of original-answers.pdf + manual transcription correction; pending human listening review' }
-        : { state: 'blocked', detail: 'No independent listening; shared with set 2 per paper PDF; option order not mapped' },
-      audioTimeline: meta.hasListening
-        ? { state: 'draft', timingSource: 'auto_aligned', humanVerified: false, stopWritingVerified: false, detail: 'Acoustic RMS boundaries + proportional draft cue allocation; pending human ear verification' }
-        : { state: 'missing', detail: 'No independent audio; upstream audio URL returned HTTP 520' },
+      listeningTranscript: effectiveMeta.hasListening
+        ? {
+            state: 'draft',
+            detail: fromVlm
+              ? 'deepseek-v4.1-flash (reasoning_effort=high) from original-answers.pdf; pending human listening review'
+              : 'OCR of original-answers.pdf + manual transcription correction; pending human listening review',
+          }
+        : { state: 'blocked', detail: 'No independent listening; shared with set 2 per paper PDF or upstream audio unavailable; option order not mapped' },
+      audioTimeline: effectiveMeta.hasListening
+        ? { state: 'draft', timingSource: 'auto_aligned', humanVerified: false, stopWritingVerified: false, detail: '16 kHz RMS boundaries + local macOS on-device SFSpeechRecognizer DP word-level forced alignment; pending human ear verification' }
+        : { state: 'missing', detail: 'No independent audio; upstream audio URL unavailable' },
       evidence: { state: 'draft', detail: 'Draft evidence markers from answer OCR for listening; reading/writing/translation evidence review pending' },
       aiReview: { state: 'pending', detail: 'No AI review or paid model calls performed' },
     },
