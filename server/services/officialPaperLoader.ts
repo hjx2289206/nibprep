@@ -63,15 +63,15 @@ const LISTENING_SECTION_SPECS = [
 ] as const;
 
 /**
- * Lists publishable official 2025 subjective items (Writing + Translation) directly from SQLite.
+ * Lists publishable official subjective items (Writing + Translation) directly from PostgreSQL.
  */
 export async function listOfficialSubjectiveItems(db: DbClient): Promise<OfficialSubjectiveItemView[]> {
   const rows = await db.query(`SELECT i.item_id, i.paper_id, i.section_material_id, i.printed_no, i.type, i.transcription_state,
               i.key_state, i.evidence_state, i.audio_mapping, i.payload_json, p.exam, p.exam_year
        FROM items i
        JOIN papers p ON p.paper_id = i.paper_id
-       WHERE p.is_fixture = 0 AND p.exam_year = 2025 AND i.type IN ('cet_essay','zh_en','underlined_en_zh','passage_en_zh','reply','invitation','table','chart')
-       ORDER BY i.paper_id ASC, i.paper_order ASC`) as Array<Record<string, unknown>>;
+       WHERE p.is_fixture = 0 AND i.type IN ('cet_essay','zh_en','underlined_en_zh','passage_en_zh','reply','invitation','table','chart')
+       ORDER BY p.exam_year DESC, p.month DESC, p.variant ASC, i.paper_order ASC`) as Array<Record<string, unknown>>;
 
   return rows.filter(availableForPractice).map((r) => {
     const payload = JSON.parse(String(r.payload_json || '{}')) as Record<string, unknown>;
@@ -361,7 +361,7 @@ export async function loadOfficialReadingMaterial(
   targetItemId?: string,
   explicitMaterialId?: string,
 ): Promise<ReadingFixtureMaterial | null> {
-  const paper = await db.queryOne(`SELECT paper_id, exam, current_paper_version FROM papers WHERE paper_id = $1 AND is_fixture = 0`, [paperId]) as { paper_id: string; exam: string; current_paper_version: string } | undefined;
+  const paper = await db.queryOne(`SELECT paper_id, exam, exam_year, current_paper_version FROM papers WHERE paper_id = $1 AND is_fixture = 0`, [paperId]) as { paper_id: string; exam: string; exam_year: number; current_paper_version: string } | undefined;
   if (!paper) return null;
 
   let materialId: string | null = explicitMaterialId ?? null;
@@ -443,7 +443,7 @@ export async function loadOfficialReadingMaterial(
       allowTranslation: it.type !== 'paragraph_match',
       skillId: `${String(it.type)}.locate_and_verify`,
       reviewedExplanationZh: String(
-        payload.reviewedExplanationZh ?? `2025 真题核验答案：${answerKey}（原卷 PDF 逐字核验）。`,
+        payload.reviewedExplanationZh ?? `${paper.exam_year} 真题核验答案：${answerKey}（原卷 PDF 逐字核验）。`,
       ),
     };
   });
@@ -673,7 +673,7 @@ export async function getOfficialPaperCatalog(db: DbClient, paperId: string, inc
 
 export async function listOfficialPapers(db: DbClient) {
   return await Promise.all((await db.query(`SELECT paper_id,exam,exam_year,month,variant
-    FROM papers WHERE is_fixture=0 AND exam_year=2025 ORDER BY exam, month DESC,variant`))
+    FROM papers WHERE is_fixture=0 ORDER BY exam, exam_year DESC, month DESC, variant ASC`))
     .map(async (row) => {
       const paperId = String(row.paper_id);
       const exam = String(row.exam);

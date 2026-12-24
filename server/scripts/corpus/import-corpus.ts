@@ -11,7 +11,7 @@ export const CORPUS_PAPER_IDS = [
   'CET4-2025-12-3',
 ] as const;
 
-export type CorpusPaperId = (typeof CORPUS_PAPER_IDS)[number];
+export type CorpusPaperId = string;
 
 interface CorpusSource {
   sourceId: string;
@@ -212,6 +212,63 @@ function sourceTypeForRole(role: string): string | null {
   return null; // derived layout artifacts are not independent source imports
 }
 
+function synthesizeManifestPaper(corpus: CorpusPaper): ManifestPaper {
+  const pid = corpus.paperId;
+  const independent = corpus.listening.status === 'independent_track';
+  const materials: ManifestMaterial[] = [
+    { material_id: `${pid}-W`, type: 'cet_essay', template: 'prompt_and_constraints', source_hash: null, source_locator: null, canonical_material_id: null, transcript_ref: null, review_state: 'pending' },
+    { material_id: `${pid}-L01`, type: 'listen_news', template: 'section_split_into_segments_after_verification', source_hash: null, source_locator: null, canonical_material_id: null, transcript_ref: null, review_state: 'pending' },
+    { material_id: `${pid}-L08`, type: 'listen_conversation', template: 'section_split_into_segments_after_verification', source_hash: null, source_locator: null, canonical_material_id: null, transcript_ref: null, review_state: 'pending' },
+    { material_id: `${pid}-L16`, type: 'listen_passage', template: 'section_split_into_segments_after_verification', source_hash: null, source_locator: null, canonical_material_id: null, transcript_ref: null, review_state: 'pending' },
+    { material_id: `${pid}-A`, type: 'word_bank', template: 'bank_and_blanks', source_hash: null, source_locator: null, canonical_material_id: null, transcript_ref: null, review_state: 'pending' },
+    { material_id: `${pid}-B`, type: 'paragraph_match', template: 'paragraphs_and_statements', source_hash: null, source_locator: null, canonical_material_id: null, transcript_ref: null, review_state: 'pending' },
+    { material_id: `${pid}-C1`, type: 'cet_reading', template: 'text_and_options', source_hash: null, source_locator: null, canonical_material_id: null, transcript_ref: null, review_state: 'pending' },
+    { material_id: `${pid}-C2`, type: 'cet_reading', template: 'text_and_options', source_hash: null, source_locator: null, canonical_material_id: null, transcript_ref: null, review_state: 'pending' },
+    { material_id: `${pid}-T`, type: 'zh_en', template: 'source_and_information_units', source_hash: null, source_locator: null, canonical_material_id: null, transcript_ref: null, review_state: 'pending' },
+  ];
+  const items: ManifestItem[] = [
+    { item_id: `${pid}-0W`, printed_no: null, material_id: `${pid}-W`, type: 'cet_essay', transcription: 'pending', key_or_rubric: 'pending', evidence: 'pending', ai_review: 'pending', publishable: false },
+  ];
+  for (let no = 1; no <= 25; no++) {
+    items.push({
+      item_id: `${pid}-${padNo(no)}`,
+      printed_no: no,
+      material_id: no <= 7 ? `${pid}-L01` : no <= 15 ? `${pid}-L08` : `${pid}-L16`,
+      type: no <= 7 ? 'listen_news' : no <= 15 ? 'listen_conversation' : 'listen_passage',
+      transcription: 'pending',
+      key_or_rubric: 'pending',
+      evidence: 'pending',
+      ai_review: 'pending',
+      publishable: false,
+      audio_mapping: independent ? 'verify_listed' : 'verify_shared_or_missing',
+    });
+  }
+  for (let no = 26; no <= 35; no++) {
+    items.push({ item_id: `${pid}-${no}`, printed_no: no, material_id: `${pid}-A`, type: 'word_bank', transcription: 'pending', key_or_rubric: 'pending', evidence: 'pending', ai_review: 'pending', publishable: false });
+  }
+  for (let no = 36; no <= 45; no++) {
+    items.push({ item_id: `${pid}-${no}`, printed_no: no, material_id: `${pid}-B`, type: 'paragraph_match', transcription: 'pending', key_or_rubric: 'pending', evidence: 'pending', ai_review: 'pending', publishable: false });
+  }
+  for (let no = 46; no <= 50; no++) {
+    items.push({ item_id: `${pid}-${no}`, printed_no: no, material_id: `${pid}-C1`, type: 'cet_reading', transcription: 'pending', key_or_rubric: 'pending', evidence: 'pending', ai_review: 'pending', publishable: false });
+  }
+  for (let no = 51; no <= 55; no++) {
+    items.push({ item_id: `${pid}-${no}`, printed_no: no, material_id: `${pid}-C2`, type: 'cet_reading', transcription: 'pending', key_or_rubric: 'pending', evidence: 'pending', ai_review: 'pending', publishable: false });
+  }
+  items.push({ item_id: `${pid}-0T`, printed_no: null, material_id: `${pid}-T`, type: 'zh_en', transcription: 'pending', key_or_rubric: 'pending', evidence: 'pending', ai_review: 'pending', publishable: false });
+  return {
+    paper_id: pid,
+    exam_year: corpus.examYear,
+    exam: corpus.exam,
+    month: corpus.month,
+    variant: corpus.variant,
+    source_index: 'https://www.wehuster.com/cet4',
+    source_confirmed: false,
+    materials,
+    items,
+  };
+}
+
 async function ensureBasePaper(
   tx: DbClient,
   corpus: CorpusPaper,
@@ -220,17 +277,18 @@ async function ensureBasePaper(
   now: string,
 ) {
   const paperId = corpus.paperId;
-  if (manifestPaper.exam_year !== 2025) {
-    throw new Error(`[D01] Refusing non-2025 paper in corpus import: ${paperId}`);
+  if (manifestPaper.exam !== 'CET4' || manifestPaper.exam_year < 2015 || manifestPaper.exam_year > 2035) {
+    throw new Error(`[D01] Refusing unsupported paper in corpus import: ${paperId} (${manifestPaper.exam} ${manifestPaper.exam_year})`);
   }
   const paperVersion = `${paperId}@m1-m5.v1-${manifestHash.slice(0, 8)}`;
   await tx.execute(
     `INSERT INTO papers
       (paper_id, exam_year, actual_exam_date, exam, month, variant, source_index, source_confirmed, full_audio_json, current_paper_version, section_publishable_json, exam_publishable, is_fixture, created_at, updated_at)
-     VALUES ($1, 2025, $2, $3, $4, $5, $6, $7, NULL, $8, '{}', 0, 0, $9, $9)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, NULL, $9, '{}', 0, 0, $10, $10)
      ON CONFLICT (paper_id) DO NOTHING`,
     [
       paperId,
+      corpus.examYear,
       corpus.actualExamDate,
       manifestPaper.exam,
       manifestPaper.month,
@@ -375,14 +433,13 @@ async function updateDraftItem(
 
 async function importPaper(tx: DbClient, corpus: CorpusPaper, manifest: ManifestBundle): Promise<ImportResult> {
   const paperId = corpus.paperId;
-  if (corpus.exam !== 'CET4' || corpus.examYear !== 2025) {
-    throw new Error(`[D01] Corpus scope must be CET4 2025: ${paperId}`);
+  if (corpus.exam !== 'CET4' || corpus.examYear < 2015 || corpus.examYear > 2035) {
+    throw new Error(`[D01] Corpus scope must be CET4 2015-2035: ${paperId}`);
   }
   if (corpus.review?.publishable !== false || corpus.review?.humanReviewRequired !== true) {
     throw new Error(`Corpus ${paperId} must stay unreviewed/non-publishable`);
   }
-  const manifestPaper = manifest.papers.get(paperId);
-  if (!manifestPaper) throw new Error(`Manifest missing paper ${paperId}`);
+  const manifestPaper = manifest.papers.get(paperId) ?? synthesizeManifestPaper(corpus);
   const now = new Date().toISOString();
   const result: ImportResult = {
     paperId,
@@ -411,11 +468,12 @@ async function importPaper(tx: DbClient, corpus: CorpusPaper, manifest: Manifest
     const res = await tx.execute(
       `INSERT INTO source_imports
         (import_id, paper_id, exam_year, actual_exam_date, source_type, source_url_or_path, source_hash, schema_version, status, report_json, created_at)
-       VALUES ($1, $2, 2025, $3, $4, $5, $6, '1.0', $7, $8, $9)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, '1.0', $8, $9, $10)
        ON CONFLICT (import_id) DO NOTHING`,
       [
         importId,
         paperId,
+        corpus.examYear,
         corpus.actualExamDate,
         sourceType,
         sourceUrlOrPath,
@@ -681,7 +739,7 @@ export async function importCorpusIntoDb(
   const ids = options.paperIds?.length ? options.paperIds : [...CORPUS_PAPER_IDS];
   const papers: ImportResult[] = [];
   for (const paperId of ids) {
-    if (!CORPUS_PAPER_IDS.includes(paperId as CorpusPaperId)) {
+    if (!/^CET4-(20\d{2})-(0[1-9]|1[0-2])-([123])$/.test(paperId)) {
       throw new Error(`Unsupported corpus paper id: ${paperId}`);
     }
     const corpusPath = path.join(root, paperId, 'corpus.json');

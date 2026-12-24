@@ -68,12 +68,12 @@ export async function generateStudyPlan(params: {
       ? await params.db.query(`SELECT m.material_id, m.type, p.paper_id
              FROM materials m
              JOIN papers p ON p.paper_id = m.paper_id
-             WHERE p.exam_year = 2025 AND p.is_fixture = 0 AND p.exam = $1 AND m.review_state = 'reviewed' AND m.type = $2
+             WHERE p.is_fixture = 0 AND p.exam = $1 AND m.review_state = 'reviewed' AND m.type = $2
              LIMIT 5`, [exam, targetTypePrefix])
       : await params.db.query(`SELECT m.material_id, m.type, p.paper_id
              FROM materials m
              JOIN papers p ON p.paper_id = m.paper_id
-             WHERE p.exam_year = 2025 AND p.is_fixture = 0 AND p.exam = $1 AND m.review_state = 'reviewed'
+             WHERE p.is_fixture = 0 AND p.exam = $1 AND m.review_state = 'reviewed'
              LIMIT 5`, [exam])
   ) as Array<{ material_id: string; type: string; paper_id: string }>;
 

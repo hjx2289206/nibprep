@@ -17,6 +17,18 @@ import type {
 
 const VARIANT_CN: Record<number, string> = { 1: '第一套', 2: '第二套', 3: '第三套' };
 
+const KNOWN_CET4_DATES: Record<string, string> = {
+  '2024-06': '2024-06-15',
+  '2024-12': '2024-12-14',
+  '2025-06': '2025-06-14',
+  '2025-12': '2025-12-13',
+  '2026-06': '2026-06-13',
+};
+
+function resolveExamDate(year: number, mm: string): string {
+  return KNOWN_CET4_DATES[`${year}-${mm}`] ?? `${year}-${mm}-15`;
+}
+
 function clean(s: string): string {
   return s
     .replace(/\u00a0/g, ' ')
@@ -62,9 +74,13 @@ export function groupLayoutRows(pages: LayoutPage[]): LayoutRow[] {
   for (const page of pages) {
     const rawRows: Array<{ y: number; parts: LayoutLine[] }> = [];
     for (const line of page.lines) {
-      const hit = rawRows.find((r) => Math.abs(r.y - line.y) < 1.5);
-      if (hit) hit.parts.push(line);
-      else rawRows.push({ y: line.y, parts: [line] });
+      const cleanedLine = line.x < 10
+        ? { ...line, text: line.text.replace(/^[“”"‘’'\s]+/, '') }
+        : line;
+      if (!cleanedLine.text.trim()) continue;
+      const hit = rawRows.find((r) => Math.abs(r.y - cleanedLine.y) < 1.5);
+      if (hit) hit.parts.push(cleanedLine);
+      else rawRows.push({ y: cleanedLine.y, parts: [cleanedLine] });
     }
     rawRows.sort((a, b) => b.y - a.y);
     for (const r of rawRows) {
@@ -154,7 +170,7 @@ function parseNumberedQuestions(
       inDirections = false;
       continue;
     }
-    const q = /^(\d{1,2})\s*[.．]\s*(.*)$/.exec(t);
+    const q = /^(\d{1,2})\s*(?:[.．]\s*|\s+(?=[A-Z]))(.*)$/.exec(t);
     if (q) {
       const no = Number(q[1]);
       if (no >= range[0] && no <= range[1]) {
@@ -234,14 +250,17 @@ function makeParagraphs(
 ): ParsedParagraph[] {
   const paragraphs: string[] = [];
   const startIndentMin = opts.startIndentMin ?? 40;
+  let prevRow: LayoutRow | null = null;
   for (const row of rows) {
-    if (row.x >= startIndentMin || paragraphs.length === 0) {
+    const hasGap = prevRow !== null && prevRow.page === row.page && prevRow.y - row.y >= 18;
+    if (paragraphs.length === 0 || row.x >= startIndentMin || hasGap) {
       paragraphs.push(row.text);
     } else {
       const prev = paragraphs[paragraphs.length - 1];
       if (prev.endsWith('-') && /^[a-z]/.test(row.text)) paragraphs[paragraphs.length - 1] += row.text;
       else paragraphs[paragraphs.length - 1] += ' ' + row.text;
     }
+    prevRow = row;
   }
   return paragraphs
     .map((p, idx) => {
@@ -255,7 +274,7 @@ function makeParagraphs(
     .filter((p) => p.sentences.length > 0);
 }
 
-function parseWriting(rows: LayoutRow[], paperId: PaperId, month: 6 | 12, variant: 1 | 2 | 3): ParsedWriting {
+function parseWriting(rows: LayoutRow[], paperId: PaperId, examYear: number, month: number, variant: 1 | 2 | 3): ParsedWriting {
   const start = findRowIndex(rows, /^Part I Writing\b/);
   const end = findRowIndex(rows, /^Part (II|III)\b/, start + 1);
   if (start < 0 || end < 0) throw new Error('Writing section boundaries not found');
@@ -272,7 +291,7 @@ function parseWriting(rows: LayoutRow[], paperId: PaperId, month: 6 | 12, varian
     materialId,
     type: 'cet_essay',
     sourceLocator: locator(rows[start].page, rows[end - 1].page),
-    title: `2025年${month}月大学英语四级${VARIANT_CN[variant]} · Part I Writing`,
+    title: `${examYear}年${month}月大学英语四级${VARIANT_CN[variant]} · Part I Writing`,
     directions,
     requiredPoints: [],
     wordCountMin: wc ? Number(wc[1]) : 120,
@@ -284,7 +303,7 @@ function parseWriting(rows: LayoutRow[], paperId: PaperId, month: 6 | 12, varian
   };
 }
 
-function parseWordBank(rows: LayoutRow[], partIII: number, paperId: PaperId, month: 6 | 12, variant: number): {
+function parseWordBank(rows: LayoutRow[], partIII: number, paperId: PaperId, examYear: number, month: number, variant: number): {
   material: ParsedWordBank;
   itemNos: number[];
   passagePages: [number, number];
@@ -296,20 +315,30 @@ function parseWordBank(rows: LayoutRow[], partIII: number, paperId: PaperId, mon
   const firstOptionIdx = block.findIndex((r) => /^[A-O]\)\s+[A-Za-z]/.test(r.text));
   if (firstOptionIdx < 0) throw new Error('Word bank option list not found');
 
-  // Passage rows come after the directions paragraph; the first indented body row marks passage start.
-  let passageStart = block.findIndex((r, i) => i < firstOptionIdx && r.x >= 40 && !/^Directions:/.test(r.text) && r.text.length > 40);
+  // Passage rows come after the Directions block (ends with "more than once.").
+  const dirEndIdx = block.findIndex((r, i) => i < firstOptionIdx && /more than once\.?$/i.test(r.text));
+  let passageStart = dirEndIdx >= 0 ? dirEndIdx + 1 : -1;
+  if (passageStart < 0 || passageStart >= firstOptionIdx) {
+    passageStart = block.findIndex((r, i) => i < firstOptionIdx && r.x >= 40 && !/^Directions:/.test(r.text) && r.text.length > 40);
+  }
   if (passageStart < 0) passageStart = block.findIndex((r) => r.x >= 40 && r.x < 55);
   const passageRows = block.slice(passageStart, firstOptionIdx);
 
-  // Group wrapped lines into paragraphs using the first-line indent.
+  // Group wrapped lines into paragraphs using the first-line indent OR a clear vertical gap.
   const paras: string[] = [];
+  let prevY = -1;
+  let prevPage = -1;
   for (const row of passageRows) {
-    if (row.x >= 50 || paras.length === 0) paras.push(row.text);
+    const newByGap = prevPage === row.page && prevY > 0 && prevY - row.y >= 18;
+    const newByIndent = row.x >= 50;
+    if (paras.length === 0 || newByIndent || newByGap) paras.push(row.text);
     else {
       const prev = paras[paras.length - 1];
       if (prev.endsWith('-') && /^[a-z]/.test(row.text)) paras[paras.length - 1] += row.text;
       else paras[paras.length - 1] += ' ' + row.text;
     }
+    prevY = row.y;
+    prevPage = row.page;
   }
   const paragraphs = paras.map((p) =>
     clean(p).replace(/_{2,}\s*(\d{1,2})\s*_{2,}/g, '___$1___'),
@@ -340,7 +369,7 @@ function parseWordBank(rows: LayoutRow[], partIII: number, paperId: PaperId, mon
     material: {
       materialId,
       sourceLocator: locator(firstPage, lastPage),
-      title: `2025年${month}月四级${VARIANT_CN[variant]} · Section A 选词填空`,
+      title: `${examYear}年${month}月四级${VARIANT_CN[variant]} · Section A 选词填空`,
       paragraphs,
       wordBank,
     },
@@ -349,7 +378,7 @@ function parseWordBank(rows: LayoutRow[], partIII: number, paperId: PaperId, mon
   };
 }
 
-function parseParagraphMatch(rows: LayoutRow[], partIII: number, paperId: PaperId, month: 6 | 12, variant: number): {
+function parseParagraphMatch(rows: LayoutRow[], partIII: number, paperId: PaperId, examYear: number, month: number, variant: number): {
   material: ParsedParagraphMatch;
   items: ParsedQuestion[];
   pages: number[];
@@ -373,7 +402,7 @@ function parseParagraphMatch(rows: LayoutRow[], partIII: number, paperId: PaperI
   let statementStart = -1;
   for (let i = paraStart; i < block.length; i++) {
     const r = block[i];
-    const stmt = /^(3[6-9]|4[0-5])\s*[.．]\s*/.exec(r.text);
+    const stmt = /^(3[6-9]|4[0-5])\s*(?:[.．]\s*|\s+(?=[A-Z]))/.exec(r.text);
     if (stmt) {
       statementStart = i;
       break;
@@ -406,12 +435,13 @@ function parseParagraphMatch(rows: LayoutRow[], partIII: number, paperId: PaperI
   const statementRows = block.slice(statementStart);
   const items: ParsedQuestion[] = [];
   for (let no = 36; no <= 45; no++) {
-    const entry = statementRows.find((r) => new RegExp(`^${no}\\s*[.．]`).test(r.text));
+    const stmtRe = new RegExp(`^${no}\\s*(?:[.．]\\s*|\\s+(?=[A-Z]))`);
+    const entry = statementRows.find((r) => stmtRe.test(r.text));
     if (!entry) throw new Error(`Statement ${no} missing`);
     const idx = statementRows.indexOf(entry);
-    const parts = [entry.text.replace(new RegExp(`^${no}\\s*[.．]\\s*`), '')];
+    const parts = [entry.text.replace(stmtRe, '')];
     for (let j = idx + 1; j < statementRows.length; j++) {
-      if (/^(3[6-9]|4[0-5])\s*[.．]/.test(statementRows[j].text)) break;
+      if (/^(3[6-9]|4[0-5])\s*(?:[.．]\s*|\s+(?=[A-Z]))/.test(statementRows[j].text)) break;
       parts.push(statementRows[j].text);
     }
     items.push({
@@ -427,7 +457,7 @@ function parseParagraphMatch(rows: LayoutRow[], partIII: number, paperId: PaperI
     material: {
       materialId: `${paperId}-B`,
       sourceLocator: locator(firstPage, lastPage),
-      title: `2025年${month}月四级${VARIANT_CN[variant]} · Section B 段落匹配（${title}）`,
+      title: `${examYear}年${month}月四级${VARIANT_CN[variant]} · Section B 段落匹配（${title}）`,
       paragraphs,
     },
     items,
@@ -435,7 +465,7 @@ function parseParagraphMatch(rows: LayoutRow[], partIII: number, paperId: PaperI
   };
 }
 
-function parseCarefulReading(rows: LayoutRow[], partIII: number, paperId: PaperId, month: 6 | 12, variant: number): {
+function parseCarefulReading(rows: LayoutRow[], partIII: number, paperId: PaperId, examYear: number, month: number, variant: number): {
   passages: ParsedCarefulReadingPassage[];
   items: ParsedQuestion[];
 } {
@@ -453,7 +483,7 @@ function parseCarefulReading(rows: LayoutRow[], partIII: number, paperId: PaperI
     const qEndNo = idx === 0 ? 50 : 55;
     const nextHeadingIdx = idx === 0 ? block.findIndex((r) => r.text === 'Passage Two') : block.length;
     const region = block.slice(headingIdx + 1, nextHeadingIdx);
-    const qStartIdx = region.findIndex((r) => new RegExp(`^(${qStartNo}|${qStartNo + 1}|${qStartNo + 2})\\s*[.．]`).test(r.text));
+    const qStartIdx = region.findIndex((r) => new RegExp(`^(${qStartNo}|${qStartNo + 1}|${qStartNo + 2})\\s*(?:[.．]|\\s+(?=[A-Z]))`).test(r.text));
     if (qStartIdx < 0) throw new Error(`Questions ${qStartNo}-${qEndNo} not found`);
     let passageRows = region.slice(0, qStartIdx).filter((r) => !/^Questions \d+/.test(r.text) && !/^Directions:/.test(r.text));
     const paragraphs = makeParagraphs(passageRows, 'P', { startIndentMin: 40 });
@@ -462,7 +492,7 @@ function parseCarefulReading(rows: LayoutRow[], partIII: number, paperId: PaperI
     passages.push({
       materialId: `${paperId}-C${idx + 1}`,
       sourceLocator: locator(firstPage, lastPage),
-      title: `2025年${month}月四级${VARIANT_CN[variant]} · Section C 仔细阅读 Passage ${idx === 0 ? 'One' : 'Two'}`,
+      title: `${examYear}年${month}月四级${VARIANT_CN[variant]} · Section C 仔细阅读 Passage ${idx === 0 ? 'One' : 'Two'}`,
       paragraphs,
     });
     const questionRows = region.slice(qStartIdx);
@@ -475,14 +505,15 @@ function parseCarefulReading(rows: LayoutRow[], partIII: number, paperId: PaperI
 function parseTranslation(
   rows: LayoutRow[],
   paperId: PaperId,
-  month: 6 | 12,
+  examYear: number,
+  month: number,
   variant: 1 | 2 | 3,
-  keysPage: number,
+  keysPage: number | null,
 ): ParsedTranslation {
   const partIV = findRowIndex(rows, /^Part IV Translation\b/);
   if (partIV < 0) throw new Error('Translation section not found');
   let end = findRowIndex(rows, /^KEYS$/, partIV + 1);
-  if (end < 0) end = rows.findIndex((r, i) => i > partIV && r.page === keysPage);
+  if (end < 0 && keysPage !== null) end = rows.findIndex((r, i) => i > partIV && r.page === keysPage);
   const block = rows.slice(partIV + 1, end < 0 ? rows.length : end);
   const dirIdx = block.findIndex((r) => /^Directions:/.test(r.text));
   if (dirIdx < 0) throw new Error('Translation directions not found');
@@ -500,7 +531,7 @@ function parseTranslation(
     materialId: `${paperId}-T`,
     type: 'zh_en',
     sourceLocator: locator(firstP, lastP),
-    title: `2025年${month}月四级${VARIANT_CN[variant]} · Part IV Translation`,
+    title: `${examYear}年${month}月四级${VARIANT_CN[variant]} · Part IV Translation`,
     chinese,
     requiredInfoUnits: [],
     transcriptionState: 'draft',
@@ -548,33 +579,40 @@ export function parseAnswerKeys(pages: LayoutPage[]): Record<number, string> {
   return keys;
 }
 
-export function parsePaperLayout(paperId: PaperId, pages: LayoutPage[]): ParsedPaper {
-  const m = /^CET4-2025-(06|12)-([123])$/.exec(paperId);
+export function parsePaperLayout(
+  paperId: PaperId,
+  pages: LayoutPage[],
+  externalAnswerKeys?: Record<number, string>,
+): ParsedPaper {
+  const m = /^CET4-(20\d{2})-(0[1-9]|1[0-2])-([123])$/.exec(paperId);
   if (!m) throw new Error(`Unsupported paper id: ${paperId}`);
-  const month = Number(m[1]) as 6 | 12;
-  const variant = Number(m[2]) as 1 | 2 | 3;
+  const examYear = Number(m[1]);
+  const mm = m[2];
+  const month = Number(mm);
+  const variant = Number(m[3]) as 1 | 2 | 3;
   const rows = groupLayoutRows(pages);
-  const keysPage = pages.find((p) => p.lines.some((l) => l.text.trim() === 'KEYS'))?.page ?? pages.length;
+  const keysPage = pages.find((p) => p.lines.some((l) => l.text.trim() === 'KEYS'))?.page ?? null;
   const hasPartII = rows.some((r) => /^Part II Listening Comprehension\b/.test(r.text));
-  const hasIndependentListening = hasPartII && pages.length >= 8;
+  const hasSharedNotice = rows.some((r) => /听力试题与第二套一致|不再提供(?:独立)?听力部分/.test(r.text));
+  const hasIndependentListening = hasPartII && pages.length >= 7 && !hasSharedNotice;
 
   const partIII = findRowIndex(rows, /^Part III Reading Comprehension\b/);
   if (partIII < 0) throw new Error('Part III not found');
-  const writing = parseWriting(rows, paperId, month, variant);
+  const writing = parseWriting(rows, paperId, examYear, month, variant);
   const listening = hasIndependentListening ? parseNumberedQuestions(rows.slice(0, partIII), [1, 25], false) : [];
-  const wordBank = parseWordBank(rows, partIII, paperId, month, variant);
-  const paragraphMatch = parseParagraphMatch(rows, partIII, paperId, month, variant);
-  const careful = parseCarefulReading(rows, partIII, paperId, month, variant);
-  const translation = parseTranslation(rows, paperId, month, variant, keysPage);
-  const answerKeys = parseAnswerKeys(pages);
+  const wordBank = parseWordBank(rows, partIII, paperId, examYear, month, variant);
+  const paragraphMatch = parseParagraphMatch(rows, partIII, paperId, examYear, month, variant);
+  const careful = parseCarefulReading(rows, partIII, paperId, examYear, month, variant);
+  const translation = parseTranslation(rows, paperId, examYear, month, variant, keysPage);
+  const answerKeys = externalAnswerKeys ?? parseAnswerKeys(pages);
 
   return {
     paperId,
     exam: 'CET4',
-    examYear: 2025,
+    examYear,
     month,
     variant,
-    actualExamDate: month === 6 ? '2025-06-14' : '2025-12-13',
+    actualExamDate: resolveExamDate(examYear, mm),
     pageCount: pages.length,
     hasIndependentListening,
     writing,

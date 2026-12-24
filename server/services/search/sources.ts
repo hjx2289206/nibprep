@@ -312,7 +312,6 @@ async function queryMaterialRows(
   const params: unknown[] = [];
   const conditions = [
     `p.exam = 'CET4'`,
-    `p.exam_year = 2025`,
     `p.is_fixture = 0`,
     `m.review_state = 'reviewed'`,
     `m.type NOT IN ${LISTENING_MATERIAL_TYPES_SQL}`,
@@ -347,7 +346,6 @@ async function queryItemRows(
   const params: unknown[] = [];
   const conditions = [
     `p.exam = 'CET4'`,
-    `p.exam_year = 2025`,
     `p.is_fixture = 0`,
     `i.transcription_state = 'reviewed'`,
     `i.key_state = 'reviewed'`,
@@ -390,7 +388,6 @@ async function queryCueRows(
   const params: unknown[] = [];
   const conditions = [
     `p.exam = 'CET4'`,
-    `p.exam_year = 2025`,
     `p.is_fixture = 0`,
     `s.review_state = 'reviewed'`,
     `s.timing_source = 'human_verified'`,
@@ -513,24 +510,24 @@ export async function computeSearchSourceSignature(db: DbClient): Promise<string
     `SELECT
        (SELECT COUNT(*)::text || ':' || COALESCE(MAX(updated_at::text), '')
           FROM papers
-         WHERE exam = 'CET4' AND exam_year = 2025 AND is_fixture = 0) AS papers,
+         WHERE exam = 'CET4' AND is_fixture = 0) AS papers,
        (SELECT COUNT(*)::text || ':' || COALESCE(MAX(m.updated_at::text), '') || ':' || COALESCE(SUM(CASE WHEN m.review_state = 'reviewed' THEN 1 ELSE 0 END),0)::text
           FROM materials m
           JOIN papers p ON p.paper_id = m.paper_id
-         WHERE p.exam = 'CET4' AND p.exam_year = 2025 AND p.is_fixture = 0) AS materials,
+         WHERE p.exam = 'CET4' AND p.is_fixture = 0) AS materials,
        (SELECT COUNT(*)::text || ':' || COALESCE(MAX(i.updated_at::text), '')
           FROM items i
           JOIN papers p ON p.paper_id = i.paper_id
-         WHERE p.exam = 'CET4' AND p.exam_year = 2025 AND p.is_fixture = 0) AS items,
+         WHERE p.exam = 'CET4' AND p.is_fixture = 0) AS items,
        (SELECT COUNT(*)::text || ':' || COALESCE(MAX(s.updated_at::text), '')
           FROM listening_segments s
           JOIN papers p ON p.paper_id = s.paper_id
-         WHERE p.exam = 'CET4' AND p.exam_year = 2025 AND p.is_fixture = 0) AS segments,
+         WHERE p.exam = 'CET4' AND p.is_fixture = 0) AS segments,
        (SELECT COUNT(*)::text || ':' || COALESCE(SUM(length(c.text)),0)::text
           FROM listening_cues c
           JOIN listening_segments s ON s.segment_id = c.segment_id
           JOIN papers p ON p.paper_id = s.paper_id
-         WHERE p.exam = 'CET4' AND p.exam_year = 2025 AND p.is_fixture = 0) AS cues,
+         WHERE p.exam = 'CET4' AND p.is_fixture = 0) AS cues,
        (SELECT COUNT(*)::text || ':' || COALESCE(MAX(updated_at::text), '') || ':' || COALESCE(SUM(CASE WHEN deleted_at IS NULL AND (expires_at IS NULL OR expires_at > NOW()) THEN 1 ELSE 0 END),0)::text
           FROM search_private_documents) AS private_docs,
        ${memorySubquery} AS memories,

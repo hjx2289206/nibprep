@@ -520,7 +520,6 @@ export async function buildDeterministicReviewCard(
         AND a.status <> 'aborted'
         AND a.paper_id NOT LIKE 'FIXTURE-%'
         AND i.item_id NOT LIKE 'FIXTURE-%'
-        AND p.exam_year = 2025
         AND p.is_fixture = 0
         AND p.exam = 'CET4'
         AND st.is_correct = 0

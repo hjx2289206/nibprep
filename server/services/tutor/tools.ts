@@ -489,7 +489,7 @@ async function lexicalFallbackSearch(
     `SELECT m.material_id, m.paper_id, m.type, m.content_json, p.current_paper_version
        FROM materials m
        JOIN papers p ON p.paper_id = m.paper_id
-      WHERE p.exam = 'CET4' AND p.exam_year = 2025 AND p.is_fixture = 0
+      WHERE p.exam = 'CET4' AND p.is_fixture = 0
         AND m.review_state = 'reviewed'
         AND m.content_json ILIKE $1 ESCAPE '\\'
       ORDER BY m.paper_id ASC, m.material_id ASC
@@ -521,7 +521,7 @@ async function lexicalFallbackSearch(
     `SELECT i.item_id, i.paper_id, i.printed_no, i.type, i.payload_json, p.current_paper_version
        FROM items i
        JOIN papers p ON p.paper_id = i.paper_id
-      WHERE p.exam = 'CET4' AND p.exam_year = 2025 AND p.is_fixture = 0
+      WHERE p.exam = 'CET4' AND p.is_fixture = 0
         AND i.transcription_state = 'reviewed'
         AND i.key_state = 'reviewed'
         AND i.evidence_state = 'reviewed'

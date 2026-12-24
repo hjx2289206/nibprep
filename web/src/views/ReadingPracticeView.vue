@@ -1556,7 +1556,7 @@ watch(
           <option v-if="!selectedFixture" disabled value="">加载中…</option>
           <optgroup
             v-if="openRouteReadings.length"
-            :label="routeMode === 'match' ? '2025 年真题 · 段落匹配' : '2025 年真题 · 仔细阅读'"
+            :label="routeMode === 'match' ? '四级真题 · 段落匹配' : '四级真题 · 仔细阅读'"
           >
             <option
               v-for="m in openRouteReadings"

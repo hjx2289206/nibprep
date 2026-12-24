@@ -1,9 +1,4 @@
-export type PaperId =
-  | 'CET4-2025-06-1'
-  | 'CET4-2025-06-2'
-  | 'CET4-2025-06-3'
-  | 'CET4-2025-12-2'
-  | 'CET4-2025-12-3';
+export type PaperId = string;
 
 export type DraftState = 'draft' | 'pending';
 
@@ -95,10 +90,10 @@ export interface ParsedTranslation {
 export interface ParsedPaper {
   paperId: PaperId;
   exam: 'CET4';
-  examYear: 2025;
-  month: 6 | 12;
+  examYear: number;
+  month: number;
   variant: 1 | 2 | 3;
-  actualExamDate: '2025-06-14' | '2025-12-13';
+  actualExamDate: string;
   pageCount: number;
   hasIndependentListening: boolean;
   writing: ParsedWriting;

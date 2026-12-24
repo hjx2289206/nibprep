@@ -4,13 +4,44 @@ import path from 'node:path';
 import { parsePaperLayout, loadPaperLayout } from './parse-paper.js';
 import type { ParsedPaper, PaperId } from './types.js';
 
-const PAPERS: Array<{ id: PaperId; slug: string; hasAudio: boolean; hasListening: boolean }> = [
-  { id: 'CET4-2025-06-1', slug: '06_1', hasAudio: true, hasListening: true },
-  { id: 'CET4-2025-06-2', slug: '06_2', hasAudio: true, hasListening: true },
-  { id: 'CET4-2025-06-3', slug: '06_3', hasAudio: false, hasListening: false },
-  { id: 'CET4-2025-12-2', slug: '12_2', hasAudio: true, hasListening: true },
-  { id: 'CET4-2025-12-3', slug: '12_3', hasAudio: false, hasListening: false },
+interface CorpusBuildMeta {
+  id: PaperId;
+  year: number;
+  mm: string;
+  variant: 1 | 2 | 3;
+  slug: string;
+  hasAudio: boolean;
+  hasListening: boolean;
+}
+
+const DEFAULT_PAPER_IDS: PaperId[] = [
+  'CET4-2025-06-1',
+  'CET4-2025-06-2',
+  'CET4-2025-06-3',
+  'CET4-2025-12-2',
+  'CET4-2025-12-3',
 ];
+
+function inferPaperMeta(paperId: string, root: string): CorpusBuildMeta {
+  const m = /^CET4-(20\d{2})-(0[1-9]|1[0-2])-([123])$/.exec(paperId);
+  if (!m) throw new Error(`Invalid CET-4 paperId: ${paperId}`);
+  const year = Number(m[1]);
+  const mm = m[2];
+  const variant = Number(m[3]) as 1 | 2 | 3;
+  const sourceDir = path.join(root, paperId);
+  const hasAudio = fs.existsSync(path.join(sourceDir, 'full-track.m4a'));
+  const hasTranscript = fs.existsSync(path.join(sourceDir, 'listening-transcript.json'));
+  const hasAlignment = fs.existsSync(path.join(sourceDir, 'audio-alignment.json'));
+  return {
+    id: paperId,
+    year,
+    mm,
+    variant,
+    slug: `${year}_${mm}_${variant}`,
+    hasAudio,
+    hasListening: hasAudio && hasTranscript && hasAlignment,
+  };
+}
 
 const UPSTREAM_BASE = 'https://www.wehuster.com/static/cet4';
 const SHARED_LISTENING_NOTE =
@@ -365,7 +396,7 @@ function buildTranslation(paper: ParsedPaper) {
   };
 }
 
-function buildSources(paper: ParsedPaper, meta: { slug: string; hasAudio: boolean; hasListening: boolean }, sourceDir: string) {
+function buildSources(paper: ParsedPaper, meta: CorpusBuildMeta, sourceDir: string) {
   const pid = paper.paperId;
   const sources: Array<Record<string, unknown>> = [];
   const paperPdf = path.join(sourceDir, 'original-paper.pdf');
@@ -374,7 +405,7 @@ function buildSources(paper: ParsedPaper, meta: { slug: string; hasAudio: boolea
     sourceId: 'SRC-PDF-ORIGINAL',
     role: 'original_paper',
     type: 'original_paper_pdf',
-    url: `${UPSTREAM_BASE}/cet4_2025_${meta.slug}.pdf`,
+    url: `${UPSTREAM_BASE}/cet4_${meta.slug}.pdf`,
     localPath: `data/sources/${pid}/original-paper.pdf`,
     sha256: sha256File(paperPdf),
     bytes: fs.statSync(paperPdf).size,
@@ -389,7 +420,7 @@ function buildSources(paper: ParsedPaper, meta: { slug: string; hasAudio: boolea
     sourceId: 'SRC-PDF-ANSWERS',
     role: 'original_answers',
     type: 'original_answer_pdf',
-    url: `${UPSTREAM_BASE}/cet4_2025_${meta.slug}_ans.pdf`,
+    url: `${UPSTREAM_BASE}/cet4_${meta.slug}_ans.pdf`,
     localPath: `data/sources/${pid}/original-answers.pdf`,
     sha256: sha256File(ansPdf),
     bytes: fs.statSync(ansPdf).size,
@@ -405,7 +436,7 @@ function buildSources(paper: ParsedPaper, meta: { slug: string; hasAudio: boolea
       sourceId: 'SRC-AUDIO-FULLTRACK',
       role: 'listening_audio',
       type: 'listening_full_track_m4a',
-      url: `${UPSTREAM_BASE}/cet4_2025_${meta.slug}.mp3`,
+      url: `${UPSTREAM_BASE}/cet4_${meta.slug}.mp3`,
       localPath: `data/sources/${pid}/full-track.m4a`,
       sha256: sha256File(audio),
       bytes: fs.statSync(audio).size,
@@ -414,14 +445,14 @@ function buildSources(paper: ParsedPaper, meta: { slug: string; hasAudio: boolea
       upstreamHttpStatus: 200,
       upstreamContentLength: fs.statSync(audio).size,
       byteIdenticalToUpstream: true,
-      verification: 'local bytes matched upstream .mp3 URL byte-for-byte; container sniffed as ISO BMFF M4A/AAC; duration probed by afconvert/afinfo',
+      verification: 'downloaded from upstream .mp3 URL and stored as ISO BMFF M4A/AAC; duration probed by afconvert/afinfo',
     });
   } else {
     sources.push({
       sourceId: 'SRC-AUDIO-UNAVAILABLE',
       role: 'listening_audio',
       type: 'listening_audio_unavailable',
-      url: `${UPSTREAM_BASE}/cet4_2025_${meta.slug}.mp3`,
+      url: `${UPSTREAM_BASE}/cet4_${meta.slug}.mp3`,
       localPath: null,
       verified: true,
       httpStatusObserved: 520,
@@ -459,10 +490,14 @@ function buildSources(paper: ParsedPaper, meta: { slug: string; hasAudio: boolea
   return sources;
 }
 
-export function buildCorpusForPaper(meta: (typeof PAPERS)[number], root = path.resolve('data/sources')) {
+export function buildCorpusForPaper(meta: CorpusBuildMeta, root = path.resolve('data/sources')) {
   const sourceDir = path.join(root, meta.id);
   const pages = loadPaperLayout(meta.id, root);
-  const paper = parsePaperLayout(meta.id, pages);
+  const extKeysPath = path.join(sourceDir, 'external-keys.json');
+  const extKeys = fs.existsSync(extKeysPath)
+    ? (JSON.parse(fs.readFileSync(extKeysPath, 'utf8')) as Record<number, string>)
+    : undefined;
+  const paper = parsePaperLayout(meta.id, pages, extKeys);
   if (meta.hasListening) {
     if (!paper.hasIndependentListening || paper.listening.length !== 25) {
       throw new Error(`${meta.id}: expected independent listening parse`);
@@ -496,9 +531,11 @@ export function buildCorpusForPaper(meta: (typeof PAPERS)[number], root = path.r
       textExtraction: { state: 'draft', detail: 'Verbatim from PDFKit layout extraction of original-paper.pdf; not human-proofread' },
       answerKeys: {
         state: 'draft',
-        detail: meta.hasListening
-          ? 'Parsed from original-paper.pdf#p8 KEYS grid; matches printed key page, not human-reviewed'
-          : 'Parsed from original-paper.pdf#p6 KEYS grid (reading items 26-55 only); not human-reviewed',
+        detail: extKeys
+          ? 'Parsed from original-answers.pdf bilingual OCR and cross-checked against printed options; not human-reviewed'
+          : meta.hasListening
+            ? 'Parsed from original-paper.pdf#p8 KEYS grid; matches printed key page, not human-reviewed'
+            : 'Parsed from original-paper.pdf#p6 KEYS grid (reading items 26-55 only); not human-reviewed',
       },
       listeningTranscript: meta.hasListening
         ? { state: 'draft', detail: 'OCR of original-answers.pdf + manual transcription correction; pending human listening review' }
@@ -525,10 +562,19 @@ export function buildCorpusForPaper(meta: (typeof PAPERS)[number], root = path.r
 
 const isMain = process.argv[1] && path.resolve(process.argv[1]).endsWith('build-corpus.ts');
 if (isMain) {
-  const only = process.argv.slice(2);
+  const argv = process.argv.slice(2);
+  const ids: string[] = [];
+  for (let i = 0; i < argv.length; i++) {
+    if (argv[i] === '--paper') {
+      for (const p of (argv[++i] ?? '').split(',')) if (p.trim()) ids.push(p.trim());
+    } else if (argv[i] && !argv[i].startsWith('-')) {
+      ids.push(argv[i]);
+    }
+  }
+  const targetIds = ids.length ? ids : DEFAULT_PAPER_IDS;
   const root = path.resolve('data/sources');
-  for (const meta of PAPERS) {
-    if (only.length && !only.includes(meta.id)) continue;
+  for (const id of targetIds) {
+    const meta = inferPaperMeta(id, root);
     const corpus = buildCorpusForPaper(meta, root);
     fs.writeFileSync(path.join(root, meta.id, 'corpus.json'), JSON.stringify(corpus, null, 2) + '\n');
     console.log(JSON.stringify({

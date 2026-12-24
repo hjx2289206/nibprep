@@ -168,8 +168,8 @@ async function formalPaperRows(db: DbClient): Promise<Array<{
   variant: number | null;
 }>> {
   const rows = await db.query(`SELECT paper_id, exam_year, month, variant FROM papers
-       WHERE is_fixture = 0 AND exam = 'CET4' AND exam_year = 2025
-       ORDER BY month DESC, variant ASC, paper_id ASC`) as Array<Record<string, unknown>>;
+       WHERE is_fixture = 0 AND exam = 'CET4'
+       ORDER BY exam_year DESC, month DESC, variant ASC, paper_id ASC`) as Array<Record<string, unknown>>;
   return rows.map((r) => ({
     paperId: String(r.paper_id),
     label: paperLabel(r),
@@ -492,7 +492,7 @@ async function loadSegmentProgressMap(
        JOIN attempts a ON a.attempt_id = sa.attempt_id
        JOIN papers p ON p.paper_id = a.paper_id
        WHERE a.user_id = $1 AND a.mode != 'exam' AND a.status != 'aborted'
-         AND p.is_fixture = 0 AND p.exam = 'CET4' AND p.exam_year = 2025
+         AND p.is_fixture = 0 AND p.exam = 'CET4'
        ORDER BY sa.updated_at DESC, sa.segment_id DESC`, [userId]) as Array<Record<string, unknown>>;
   const out = new Map<string, SegmentProgressRow>();
   for (const r of rows) {
@@ -639,7 +639,7 @@ async function loadSubmittedExamMistakeRows(
        FROM attempts a
        JOIN papers p ON p.paper_id = a.paper_id
        WHERE a.user_id = $1 AND a.mode = 'exam' AND a.status = 'submitted'
-         AND p.is_fixture = 0 AND p.exam = 'CET4' AND p.exam_year = 2025
+         AND p.is_fixture = 0 AND p.exam = 'CET4'
        ORDER BY a.submitted_at ASC, a.attempt_id ASC`, [userId]) as Array<Record<string, unknown>>;
   const out: ItemHistoryRow[] = [];
   const itemsByPaper = new Map<string, Array<Record<string, unknown>>>();
@@ -760,7 +760,7 @@ async function loadMistakeItems(
        JOIN items i ON i.paper_id = a.paper_id AND i.item_id = st.item_id
        JOIN papers p ON p.paper_id = a.paper_id
        WHERE a.user_id = $1 AND a.mode = 'practice' AND a.status != 'aborted'
-         AND p.is_fixture = 0 AND p.exam = 'CET4' AND p.exam_year = 2025
+         AND p.is_fixture = 0 AND p.exam = 'CET4'
        ORDER BY st.updated_at DESC, a.started_at_ms DESC`, [userId]) as Array<Record<string, unknown>>;
 
   const masteries = await loadMasteryEvents(db, userId);

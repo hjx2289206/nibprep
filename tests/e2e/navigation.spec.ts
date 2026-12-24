@@ -334,6 +334,15 @@ test('KeepAlive 恢复阅读选择与写作草稿，切页不丢编辑态', asyn
     await expect(page).toHaveURL(/\/practice$/);
     const select = page.locator('select.reading-select');
     await expect(select).toBeVisible({ timeout: 10000 });
+    await expect
+      .poll(async () =>
+        select.locator('option').evaluateAll((nodes) =>
+          nodes
+            .map((node) => (node as HTMLOptionElement).value)
+            .filter((value) => value && value.startsWith('CET4-')).length,
+        ),
+      )
+      .toBeGreaterThan(0);
     const options = await select.locator('option').evaluateAll((nodes) =>
       nodes
         .map((node) => (node as HTMLOptionElement).value)

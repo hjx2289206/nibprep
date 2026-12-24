@@ -11,8 +11,8 @@ export async function getWorkbenchSummary(db: DbClient, exam: string | null = nu
   const types = new Map<string, { type: string; count: number; publishable_count: number }>();
   const papers = await Promise.all((await db.query(`SELECT paper_id, exam, exam_year, actual_exam_date, month, variant,
               source_index, source_confirmed, current_paper_version
-       FROM papers WHERE is_fixture = 0 AND exam_year = 2025 AND ($1::text IS NULL OR exam = $2)
-       ORDER BY exam, month, variant`, [exam, exam]))
+       FROM papers WHERE is_fixture = 0 AND ($1::text IS NULL OR exam = $2)
+       ORDER BY exam, exam_year DESC, month DESC, variant ASC`, [exam, exam]))
     .map(async (p) => {
       const paperId = String(p.paper_id);
       let transcribedItems = 0, reviewedItems = 0, priorityAudioItems = 0;
@@ -113,13 +113,15 @@ export async function registerSourceImport(
     notes?: string;
   },
 ): Promise<{ statusCode: number; body: Record<string, unknown> }> {
-  // D01: Strictly enforce 2025 exam year scope; distinguish examYear from actualExamDate
-  if (input.examYear !== 2025) {
+  // Allow multi-year CET-4 real papers (2015–2035); keep 2025 gate for other exam tracks.
+  const isCet4MultiYear =
+    input.paperId.startsWith('CET4-') && input.examYear >= 2015 && input.examYear <= 2035;
+  if (input.examYear !== 2025 && !isCet4MultiYear) {
     return {
       statusCode: 400,
       body: {
         error: 'NON_2025_SCOPE_REJECTED',
-        message: `首版正式题库严格限定 2025 卷面年份，已拒绝 examYear=${input.examYear}（实考日期 ${input.actualExamDate}）的导入请求。`,
+        message: `非四级题库当前限定 2025 卷面年份，已拒绝 examYear=${input.examYear}（实考日期 ${input.actualExamDate}）的导入请求。`,
       },
     };
   }
@@ -572,7 +574,7 @@ function evaluatePersonalExamAudit(
 
   let disabledReason: string | null = null;
   if (exam !== 'CET4') {
-    disabledReason = '个人模考仅开放 2025 四级真题。';
+    disabledReason = '个人模考仅开放四级真题。';
   } else if (!typeShapeOk) {
     disabledReason = `试卷结构不完整（需 57 题：写作 1、听力 25、选词 10、匹配 10、仔细阅读 10、翻译 1）。`;
   } else if (missingContentItems.length > 0 || missingMaterialContentIds.length > 0) {
