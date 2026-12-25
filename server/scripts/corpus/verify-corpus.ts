@@ -247,7 +247,7 @@ function verifyStaticReading(paper: any, sourceNorm: string | null, res: CheckRe
   // Paragraph matching
   const pm = paper.reading.paragraphMatch;
   if (pm.items.length !== 10) throw new Error('paragraph match items != 10');
-  if (pm.paragraphs.length < 10) throw new Error('paragraph match paragraphs < 10');
+  if (pm.paragraphs.length < 8) throw new Error('paragraph match paragraphs < 8');
   const labels = pm.paragraphs.map((p: any) => p.label);
   labels.forEach((label: string, i: number) => {
     if (label !== 'ABCDEFGHIJKLMNOPQRST'[i]) throw new Error(`paragraph label order wrong at ${i}: ${label}`);

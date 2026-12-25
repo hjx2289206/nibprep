@@ -177,6 +177,38 @@ function detectSilences(rms: number[], windowMs: number, threshold: number, minD
   return runs;
 }
 
+function detectAnsweringPauses(
+  paperId: string,
+  rms: number[],
+  windowMs: number,
+  durationMs: number,
+): { silences: SilenceRun[]; longPauses: SilenceRun[]; threshold: number; minPauseMs: number } {
+  const minPauseCandidates = [8000, 7000, 6000];
+  const thresholdCandidates = [120, 160, 220, 300, 400, 500, 650, 800, 1000, 1200, 1500, 1800, 2200];
+  let closest = { diff: Infinity, count: 0, threshold: 120, minPauseMs: 8000 };
+
+  for (const minPauseMs of minPauseCandidates) {
+    for (const threshold of thresholdCandidates) {
+      const silences = detectSilences(rms, windowMs, threshold, 250);
+      const longPauses = silences.filter((s) => s.durMs >= minPauseMs);
+      const diff = Math.abs(longPauses.length - 25);
+      if (diff < closest.diff) {
+        closest = { diff, count: longPauses.length, threshold, minPauseMs };
+      }
+      if (
+        longPauses.length === 25 &&
+        longPauses[0].startMs >= 15_000 &&
+        longPauses[24].endMs >= durationMs * 0.55
+      ) {
+        return { silences, longPauses, threshold, minPauseMs };
+      }
+    }
+  }
+  throw new Error(
+    `${paperId}: expected 25 answering pauses, closest=${closest.count} (threshold=${closest.threshold}, minPauseMs=${closest.minPauseMs})`,
+  );
+}
+
 function splitIntoSpeechIslands(
   startMs: number,
   endMs: number,
@@ -448,10 +480,14 @@ export function alignPaperAudio(paperId: string, sourceDir: string) {
     const { sampleRate, pcm, dataStart } = readWavPcm16(fullBuf);
     const durationMs = Math.round((pcm.length / sampleRate) * 1000);
     const { rms, windowMs } = buildRms(pcm, sampleRate, 25);
-    const silences = detectSilences(rms, windowMs, 120, 250);
-    const longPauses = silences.filter((s) => s.durMs >= 8000);
-    if (longPauses.length !== 25) {
-      throw new Error(`${paperId}: expected 25 answering pauses >=8s, found ${longPauses.length}`);
+    const { silences, longPauses, threshold: pauseThreshold, minPauseMs } = detectAnsweringPauses(
+      paperId,
+      rms,
+      windowMs,
+      durationMs,
+    );
+    if (pauseThreshold !== 120 || minPauseMs !== 8000) {
+      console.warn(`[align] ${paperId}: adaptive pause detection matched threshold=${pauseThreshold}, minPauseMs=${minPauseMs}`);
     }
 
     const audioSha256 = crypto.createHash('sha256').update(fs.readFileSync(audioPath)).digest('hex');

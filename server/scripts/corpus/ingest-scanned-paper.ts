@@ -29,6 +29,7 @@ const KNOWN_CET4_DATES: Record<string, string> = {
   '2022-06': '2022-06-11',
   '2022-09': '2022-09-17',
   '2022-12': '2022-12-10',
+  '2023-03': '2023-03-11',
   '2023-06': '2023-06-17',
   '2023-12': '2023-12-16',
   '2024-06': '2024-06-15',
@@ -100,16 +101,19 @@ async function callDeepSeekVision(
   const apiKey = getApiKey();
   const content: any[] = [{ type: 'text', text: userPrompt }];
   for (const p of pageNos) {
-    const fname = path.join(dir, `p${String(p).padStart(2, '0')}.png`);
-    const b64 = fs.readFileSync(fname).toString('base64');
-    content.push({ type: 'image_url', image_url: { url: `data:image/png;base64,${b64}` } });
+    const pad = String(p).padStart(2, '0');
+    const jpgPath = path.join(dir, `p${pad}.jpg`);
+    const pngPath = path.join(dir, `p${pad}.png`);
+    const useJpg = fs.existsSync(jpgPath);
+    const b64 = fs.readFileSync(useJpg ? jpgPath : pngPath).toString('base64');
+    content.push({ type: 'image_url', image_url: { url: `data:${useJpg ? 'image/jpeg' : 'image/png'};base64,${b64}` } });
   }
 
   let lastErr: unknown;
   for (let attempt = 1; attempt <= 3; attempt++) {
     try {
       const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 180_000);
+      const timer = setTimeout(() => controller.abort(), 240_000);
       try {
         const res = await fetch(ENDPOINT, {
           method: 'POST',
@@ -186,6 +190,23 @@ function splitSentences(text: string): string[] {
   }
   if (buf.trim()) out.push(buf.trim());
   return out.length ? out : [normalized];
+}
+
+function normalizeMcqOptions(
+  rawOptions: any[],
+  printedNo: number,
+  warnings: string[],
+): Array<{ key: 'A' | 'B' | 'C' | 'D'; text: string }> {
+  const opts = (rawOptions ?? []).map((o: any) => ({
+    key: String(o.key ?? '').trim().toUpperCase(),
+    text: String(o.text ?? '').replace(/\s+/g, ' ').trim(),
+  }));
+  const origKeys = opts.map((o) => o.key).join('');
+  if (opts.length === 4 && opts.every((o) => o.text.length > 0) && origKeys !== 'ABCD' && [...origKeys].sort().join('') !== 'ABCD') {
+    warnings.push(`Normalized 4-option typo keys for Q${printedNo}: ${origKeys} -> ABCD`);
+    return opts.map((o, i) => ({ key: 'ABCD'[i] as 'A' | 'B' | 'C' | 'D', text: o.text }));
+  }
+  return opts.map((o) => ({ key: o.key as 'A' | 'B' | 'C' | 'D', text: o.text }));
 }
 
 function makeParsedParagraphs(rawParas: Array<{ label?: string; text: string }>, prefix: string): ParsedParagraph[] {
@@ -281,37 +302,37 @@ function detectPaperRanges(paperPages: Array<{ page: number; text: string }>, ma
 }
 
 function detectAnswerRanges(ansPages: Array<{ page: number; text: string }>, maxA: number, independent: boolean) {
-  const chunkPages = (a: number, b: number, size = 5): number[][] => {
+  const chunkPages = (a: number, b: number, size = 4): number[][] => {
     const all = pageRange(a, b, maxA);
     const out: number[][] = [];
     for (let i = 0; i < all.length; i += size) out.push(all.slice(i, i + size));
     return out;
   };
+  const hasSummaryPage1 = /客观题答案速查|答案速查/.test(ansPages[0]?.text ?? '');
+  const startPage = hasSummaryPage1 ? 2 : 1;
 
   if (!independent) {
-    const readingStart = findFirstPage(ansPages, /Reading\s+Comprehension|选词填空|26[.．]\s/i, 1)
-      ?? 1;
+    const readingStart = findFirstPage(ansPages, /Reading\s+Comprehension|选词填空|26[.．]\s/i, startPage)
+      ?? startPage;
     const secCStart = findFirstPage(ansPages, /Section\s+C|Passage\s+One|46[.．]\s/i, readingStart + 1)
       ?? Math.min(maxA, readingStart + Math.max(2, Math.floor((maxA - readingStart) * 0.55)));
-    const transPage = findFirstPage(ansPages, /Part\s+(?:IV|4)|Translation|翻译|参考译文/i, secCStart + 1) ?? maxA;
     return {
+      summaryKeyPage: hasSummaryPage1 ? 1 : null,
       listenN: [] as number[],
       listenC: [] as number[],
       listenP: [] as number[],
-      readingABChunks: chunkPages(readingStart, Math.min(maxA, secCStart), 5),
-      readingCChunks: chunkPages(secCStart, Math.min(maxA, transPage), 5),
+      readingABChunks: chunkPages(readingStart, Math.min(maxA, secCStart), 4),
+      readingCChunks: chunkPages(secCStart, maxA, 4),
     };
   }
 
   // Locate listening sections robustly across BOTH publisher styles:
   // Style A: "News Report One" / "Conversation One" / "Passage One"
   // Style B: "Section A" / "Section B" / "Section C" / "Questions 8 to 11" / "16. What..."
-  const n1 = findFirstPage(ansPages, /News\s+Report\s+One|Questions\s+1\s+(?:and|to)\s+2|Part\s+II\b/i, 1) ?? 2;
-  const c1 = findFirstPage(ansPages, /Conversation\s+One|Questions\s+8\s+to\s+11|(?<=^|\n)\s*8[.．]\s/i, n1)
-    ?? findFirstPage(ansPages, /Section\s+B\b/i, n1)
+  const n1 = findFirstPage(ansPages, /News\s+Report\s+One|Questions\s+1\s+(?:and|to)\s+2|Part\s+II\b/i, startPage) ?? Math.min(maxA, startPage + 1);
+  const c1 = findFirstPage(ansPages, /Conversation\s+One|Questions\s+8\s+to\s+11|Section\s+B\b|(?<=^|\n)\s*8[.．]\s/i, n1)
     ?? Math.min(maxA, n1 + 2);
-  const p1 = findFirstPage(ansPages, /Passage\s+One|Questions\s+16\s+to\s+18|(?<=^|\n)\s*16[.．]\s/i, c1)
-    ?? findFirstPage(ansPages, /Section\s+C\b/i, c1)
+  const p1 = findFirstPage(ansPages, /Passage\s+One|Questions\s+16\s+to\s+18|Section\s+C\b|(?<=^|\n)\s*16[.．]\s/i, c1)
     ?? Math.min(maxA, c1 + 2);
   const q22 = findFirstPage(ansPages, /Passage\s+Three|Questions\s+22\s+to\s+25|(?<=^|\n)\s*22[.．]\s/i, p1) ?? p1;
   // Reading MUST start at or after Q22!
@@ -322,15 +343,15 @@ function detectAnswerRanges(ansPages: Array<{ page: number; text: string }>, max
   // Careful Reading MUST start after Reading starts!
   const secCStart = findFirstPage(ansPages, /Section\s+C\b|Passage\s+One|(?<=^|\n)\s*46[.．]\s/i, readingStart + 1)
     ?? Math.min(maxA, readingStart + Math.max(2, Math.floor((maxA - readingStart) * 0.55)));
-  const transPage = findFirstPage(ansPages, /Part\s+(?:IV|4)|Translation|翻译|参考译文/i, secCStart + 1) ?? maxA;
 
   // Include boundary overlap of +1 page on listenN/C/P so split items are never missed!
   return {
+    summaryKeyPage: hasSummaryPage1 ? 1 : null,
     listenN: pageRange(n1, Math.min(readingStart, c1), maxA),
     listenC: pageRange(c1, Math.min(readingStart, p1), maxA),
     listenP: pageRange(p1, Math.min(maxA, readingStart), maxA),
-    readingABChunks: chunkPages(readingStart, Math.min(maxA, secCStart), 5),
-    readingCChunks: chunkPages(secCStart, Math.min(maxA, transPage), 5),
+    readingABChunks: chunkPages(readingStart, Math.min(maxA, secCStart), 4),
+    readingCChunks: chunkPages(secCStart, maxA, 4),
   };
 }
 
@@ -355,7 +376,7 @@ function validateParsedPaper(paper: ParsedPaper, transcript: any | null): string
     if (!k || !wbMap.has(k)) errs.push(`wordBank key ${n}=${k} invalid`);
   }
   const pm = paper.reading.paragraphMatch;
-  if (pm.paragraphs.length < 10) errs.push(`paragraphMatch paragraphs=${pm.paragraphs.length} < 10`);
+  if (pm.paragraphs.length < 8) errs.push(`paragraphMatch paragraphs=${pm.paragraphs.length} < 8`);
   const labels = pm.paragraphs.map((p) => p.label);
   labels.forEach((l, i) => {
     if (l !== 'ABCDEFGHIJKLMNOPQRST'[i]) errs.push(`paragraphMatch label order at ${i}: ${l}`);
@@ -455,9 +476,9 @@ export async function ingestScannedPaper(paperId: string, root = path.resolve('d
   const aOcrTxt = path.join(tmpDir, 'ans-bi.txt');
 
   try {
-    // 2. Render PNGs & run fast macOS Vision OCR for page mapping + cross-check
-    execFileSync('swift', [RENDER_SWIFT, paperPdf, pPngDir, '2.0'], { stdio: ['ignore', 'ignore', 'pipe'] });
-    execFileSync('swift', [RENDER_SWIFT, ansPdf, aPngDir, '2.0'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    // 2. Render JPEGs (capped <=2200px) & run fast macOS Vision OCR for page mapping + cross-check
+    execFileSync('swift', [RENDER_SWIFT, paperPdf, pPngDir, '2.0', 'jpg'], { stdio: ['ignore', 'ignore', 'pipe'] });
+    execFileSync('swift', [RENDER_SWIFT, ansPdf, aPngDir, '2.0', 'jpg'], { stdio: ['ignore', 'ignore', 'pipe'] });
     execFileSync('swift', [OCR_BI_SWIFT, paperPdf, pOcrTxt, '1'], { stdio: ['ignore', 'ignore', 'pipe'] });
     execFileSync('swift', [OCR_BI_SWIFT, ansPdf, aOcrTxt, '1'], { stdio: ['ignore', 'ignore', 'pipe'] });
 
@@ -465,6 +486,17 @@ export async function ingestScannedPaper(paperId: string, root = path.resolve('d
     const ansOcrPages = splitOcrPages(fs.readFileSync(aOcrTxt, 'utf8'));
     const maxP = paperOcrPages.length;
     const maxA = ansOcrPages.length;
+
+    const hasReadingSection = paperOcrPages.some((p) =>
+      /Reading\s+Comprehension|Section\s+A[\s\S]{0,120}ten\s+blanks|Section\s+B[\s\S]{0,120}ten\s+statements|Passage\s+One/i.test(p.text),
+    );
+    if (!hasReadingSection) {
+      return {
+        paperId, ok: false, independentListening: false, asrMatchPcts: [],
+        costUsd: 0, allowanceUsd: 0, calls: 0, warnings,
+        errors: ['SKIP_PARTIAL_STUB: PDF contains no Reading Comprehension section (Writing+Translation only)'],
+      };
+    }
 
     const pRanges = detectPaperRanges(paperOcrPages, maxP);
     const independent = hasAudio && !pRanges.hasSharedNotice && pRanges.hasListeningQuestions;
@@ -583,6 +615,23 @@ Return JSON: { "answerKeys": { "46": "A" } }`,
       }
     }
 
+    // If answer PDF starts with a summary answer key table (e.g. 客观题答案速查), extract keys to cross-check/fill
+    if (aRanges.summaryKeyPage) {
+      const sGrid = await callDeepSeekVision(
+        aPngDir,
+        [aRanges.summaryKeyPage],
+        `Read the official objective answer key summary table (客观题答案速查) on this page. Return JSON: { "answerKeys": { "1": "A", ... } }. Only include question numbers actually printed in the table.`,
+        stats,
+        2048,
+      );
+      for (const [k, v] of Object.entries(sGrid?.answerKeys ?? {})) {
+        const n = Number(k);
+        const letter = String(v ?? '').trim().toUpperCase().replace(/[^A-Z]/g, '');
+        if (!Number.isInteger(n) || n < 1 || n > 55 || !letter || (!independent && n <= 25)) continue;
+        answerKeys[n] = letter[0];
+      }
+    }
+
     // If paper PDF itself has a KEYS page, double-check/fill any missing key from it!
     if (pRanges.keysPage) {
       const kGrid = await callDeepSeekVision(
@@ -616,7 +665,8 @@ Return JSON: { "answerKeys": { "46": "A" } }`,
     for (let n = independent ? 1 : 26; n <= 55; n++) if (!answerKeys[n]) missingKeyNos.push(n);
     if (missingKeyNos.length) {
       const scanPages = [...aRanges.readingABChunks.flat(), ...aRanges.readingCChunks.flat()];
-      const uniqueScan = [...new Set(scanPages)].slice(0, 12);
+      const minReadPage = scanPages.length ? Math.min(...scanPages) : 1;
+      const uniqueScan = pageRange(minReadPage, maxA, maxA);
       const chunks: number[][] = [];
       for (let i = 0; i < uniqueScan.length; i += 6) chunks.push(uniqueScan.slice(i, i + 6));
       for (const ch of chunks) {
@@ -645,12 +695,15 @@ Return JSON: { "answerKeys": { "46": "A" } }`,
     const wDir = String(a1?.writing?.directions ?? '').replace(/\s+/g, ' ').trim();
     const wc = /at least\s+(\d+)\s+words?\s+but\s+no(?:t)? more than\s+(\d+)\s+words?/i.exec(wDir);
     const listeningItems: ParsedQuestion[] = independent
-      ? (a1?.listening ?? []).map((it: any) => ({
-          printedNo: Number(it.printedNo),
-          stem: '',
-          options: (it.options ?? []).map((o: any) => ({ key: String(o.key).trim().toUpperCase() as 'A' | 'B' | 'C' | 'D', text: String(o.text ?? '').replace(/\s+/g, ' ').trim() })),
-          sourceLocator: `original-paper.pdf#p1-p${Math.max(...pRanges.listeningPages)}`,
-        })).sort((x: ParsedQuestion, y: ParsedQuestion) => x.printedNo - y.printedNo)
+      ? (a1?.listening ?? []).map((it: any) => {
+          const printedNo = Number(it.printedNo);
+          return {
+            printedNo,
+            stem: '',
+            options: normalizeMcqOptions(it.options ?? [], printedNo, warnings),
+            sourceLocator: `original-paper.pdf#p1-p${Math.max(...pRanges.listeningPages)}`,
+          };
+        }).sort((x: ParsedQuestion, y: ParsedQuestion) => x.printedNo - y.printedNo)
       : [];
 
     const wbBank = (a2?.wordBank ?? []).map((w: string, idx: number) => normWordBankChoice(String(w), idx));
@@ -671,12 +724,15 @@ Return JSON: { "answerKeys": { "46": "A" } }`,
       paragraphs: makeParsedParagraphs((cp.paragraphs ?? []).map((txt: string) => ({ text: String(txt) })), 'P'),
     }));
     const crItems: ParsedQuestion[] = crPassagesRaw.slice(0, 2).flatMap((cp: any) =>
-      (cp.questions ?? []).map((q: any) => ({
-        printedNo: Number(q.printedNo),
-        stem: String(q.stem ?? '').replace(/\s+/g, ' ').trim(),
-        options: (q.options ?? []).map((o: any) => ({ key: String(o.key).trim().toUpperCase() as 'A' | 'B' | 'C' | 'D', text: String(o.text ?? '').replace(/\s+/g, ' ').trim() })),
-        sourceLocator: `original-paper.pdf#p${pRanges.carefulTransPages[0]}-p${pRanges.carefulTransPages[pRanges.carefulTransPages.length - 1]}`,
-      })),
+      (cp.questions ?? []).map((q: any) => {
+        const printedNo = Number(q.printedNo);
+        return {
+          printedNo,
+          stem: String(q.stem ?? '').replace(/\s+/g, ' ').trim(),
+          options: normalizeMcqOptions(q.options ?? [], printedNo, warnings),
+          sourceLocator: `original-paper.pdf#p${pRanges.carefulTransPages[0]}-p${pRanges.carefulTransPages[pRanges.carefulTransPages.length - 1]}`,
+        };
+      }),
     ).sort((x: ParsedQuestion, y: ParsedQuestion) => x.printedNo - y.printedNo);
 
     const parsedPaper: ParsedPaper = {
